@@ -93,7 +93,7 @@ const cases = PREFIXES.map((prefix) => ({
 
 const proc = Bun.spawn(
   [
-    'bun',
+    process.execPath,
     CHILD,
     JSON.stringify({
       ddl: extractDdl(),

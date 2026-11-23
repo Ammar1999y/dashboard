@@ -60,7 +60,7 @@ test('in this configuration every gated route is served and published', async ()
 }, 30_000);
 
 test('with phone disabled, the phone routes are withheld and the OTP routes are not', async () => {
-  const proc = Bun.spawn(['bun', '--no-env-file', RUNNER], {
+  const proc = Bun.spawn([process.execPath, '--no-env-file', RUNNER], {
     env: {
       ...process.env,
       SQLITE_DIR: sqliteDir,

@@ -520,7 +520,7 @@ describe('SQLite writer contention on the known branch', () => {
   async function holdSqliteWriter(): Promise<void> {
     const child = Bun.spawn(
       [
-        'bun',
+        process.execPath,
         '--no-env-file',
         '-e',
         `const { Database } = require('bun:sqlite');
@@ -724,7 +724,7 @@ async function scheduleSqliteWriter(
 ): Promise<{ exited: Promise<number> }> {
   const child = Bun.spawn(
     [
-      'bun',
+      process.execPath,
       '--no-env-file',
       '-e',
       `const { Database } = require('bun:sqlite');

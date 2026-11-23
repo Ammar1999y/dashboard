@@ -50,7 +50,7 @@ const LOAD_TIME_NOTICES: ReadonlySet<string> = new Set([
 function runChild(
   mode: 'drain' | 'timeout' | 'elected' | 'throws' | 'halted'
 ): Promise<Outcome> {
-  const child = Bun.spawn(['bun', '--no-env-file', CHILD, mode], {
+  const child = Bun.spawn([process.execPath, '--no-env-file', CHILD, mode], {
     cwd: path.join(import.meta.dir, '..', '..'),
     env: { ...process.env, NODE_ENV: 'development' },
     stdout: 'pipe',

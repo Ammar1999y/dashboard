@@ -132,7 +132,8 @@ async function decide(): Promise<number> {
   // the working directory, so an absolute Windows path arrives doubled.
   const generated = Bun.spawnSync(
     [
-      'bunx',
+      process.execPath,
+      'x',
       'drizzle-kit',
       'generate',
       ...Object.entries(GENERATE_FLAGS).flatMap(([key, flag]) =>

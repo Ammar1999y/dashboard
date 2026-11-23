@@ -1,6 +1,6 @@
 # Coolify deployment: ElysiaJS, `bun:sql`, `bun:sqlite`
 
-Updated: 2026-11-02
+Updated: 2026-11-21
 
 > **The application has never been deployed.** This is the first-deploy
 > runbook and the operating manual after it: what to set, in order, and how to
@@ -10,8 +10,11 @@ Updated: 2026-11-02
 
 ## Topology
 
-- **Runtime:** Bun 1.4.4 — runtime, package manager and TypeScript loader. No
-  Node process, no bundle, no `node-gyp`.
+- **Runtime:** Bun 1.4.5. The server is one executable compiled by
+  `scripts/build-binary.ts` in the image's `verify` stage, for the machine
+  that builds the image; the image keeps the sources and production
+  dependencies for the operator scripts (`db:migrate`, `create-admin`, the
+  health check), which Bun runs as TypeScript. No Node process, no `node-gyp`.
 - **Business data:** PostgreSQL via `bun:sql`. Three pools per process in
   `db/index.ts`: the application pool (`withTransaction` runs on it), the
   data-table list pool and the readiness probe's — 10 + 4 + 1 = 15
@@ -25,7 +28,7 @@ Updated: 2026-11-02
   `lib/media/image/optimize.ts`); on 2 vCPU those two alone fill the pool, and
   every signed-in request waits behind a sign-in plus an upload (measured: 8
   encodes on 8 threads took an HMAC from 0.15 ms to 1.1 s).
-- **Process model:** one container, one `bun server.ts` process, one replica,
+- **Process model:** one container, one server process (`/app/bin/api`), one replica,
   one VPS. This is a hard constraint, not a default: the limiter's SQLite store
   allows one writer on one host, and a second writer is an authentication
   outage (§4). Scaling past one needs a decision first (§4).
@@ -178,10 +181,12 @@ The front-end needs the mirror-image rule (below), or the two deployments
 drift apart on exactly the code that was shared to stop them drifting.
 
 **Leave the install, build and start command fields empty.** The image runs
-`bun run build` (`bun check`) in a `verify` stage the runtime stage cannot be
-built without, and the runtime stage's `CMD` is the exec form
-`["bun", "--bun", "server.ts"]`, no shell. An override must keep the server as
-PID 1 (`exec bun --bun server.ts` if it goes through a shell), never
+`bun run build` (`bun check`), compiles the server and boots it once in
+production posture (`bun run smoke`) in a `verify` stage the runtime stage
+cannot be built without, so an executable that cannot start fails the build
+and the running release stays. The compile peaks at about 550 MB. The runtime
+stage's `CMD` is the exec form `["/app/bin/api"]`, no shell. An override must
+keep the server as PID 1 (`exec /app/bin/api` if it goes through a shell), never
 `bun run start`, which swallows `SIGTERM` (§6), and must carry
 `NODE_ENV=production` over: HSTS, the production environment validation in
 `lib/env.server.ts`, the absolute-`SQLITE_DIR` rule and the dev-only endpoint
@@ -198,7 +203,7 @@ authorised requests to `GET /openapi.json` answer a logged 500 until a fixed
 build is deployed. CI generates and validates the production-surface document
 first (`tests/unit/openapi-document.test.ts`).
 
-**Images are pinned by digest.** Both Dockerfiles' `oven/bun:1.4.4@sha256:…`
+**Images are pinned by digest.** Both Dockerfiles' `oven/bun:1.4.5@sha256:…`
 stages and their `# syntax=docker/dockerfile:1` line, and the CI
 `postgres:18-alpine` service, carry a digest beside the tag, so a re-pushed
 tag cannot change a build. Bump the tag with `packageManager` (Renovate's
@@ -327,7 +332,7 @@ the first lines of the container log either way.
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `NODE_ENV` not exactly `development`/`test`/`production` | Every production guard is an exact string comparison, so a typo would switch off the Better Auth secret floor, the Turnstile requirement, the absolute-`SQLITE_DIR` rule and HSTS at once.                                                                   |
 | `PORT` set but not a decimal integer in `1..65535`       | Bun would bind an ephemeral port while the log reported the requested one. An unset or empty `PORT` means 3000.                                                                                                                                              |
-| Bun OLDER than the pinned `1.4.4`                        | Both DB drivers are compiled into the Bun binary; the pin carries PostgreSQL and TLS fixes the code relies on. Bun NEWER than the pin boots and logs `bun version ahead of the tested pin`.                                                                  |
+| Bun OLDER than the pinned `1.4.5`                        | Both DB drivers are compiled into the Bun binary; the pin carries PostgreSQL and TLS fixes the code relies on. Bun NEWER than the pin boots and logs `bun version ahead of the tested pin`.                                                                  |
 | `packageManager` not `bun@<major>.<minor>.<patch>`       | It is the only source of the pin.                                                                                                                                                                                                                            |
 | `sqlite_version()` below `3.51.3`                        | The WAL-reset floor (§6).                                                                                                                                                                                                                                    |
 | `SQLITE_DIR` cannot be claimed                           | The ownership lock (`.writer-lock.db`, `lib/sqlite/writer-lock.ts`) could not be opened in the directory: missing, unwritable, not a directory. A directory merely owned by another process is not a refusal: that process serves without the schedule (§4). |
@@ -357,7 +362,7 @@ no build-time variable is needed in Coolify.
   "port": 3000,
   "hostname": "localhost",
   "env": "production",
-  "bun": "1.4.4",
+  "bun": "1.4.5",
   "idleTimeoutSeconds": 60,
   "maxRouteTimeoutSeconds": 120,
   "maxRequestBodyBytes": 12582912,
@@ -1225,7 +1230,7 @@ bun --version
 bun -e 'const {Database}=require("bun:sqlite");const d=new Database(":memory:");console.log(d.query("select sqlite_version() as v").get());d.close(false)'
 ```
 
-Expect Bun 1.4.4 and SQLite ≥ 3.51.3. **Record the SQLite version**: it is a
+Expect Bun 1.4.5 and SQLite ≥ 3.51.3. **Record the SQLite version**: it is a
 property of the Bun build, as are the WebP/PNG codecs and the image resampler.
 One native addon is on the request path, `argon2`, loaded on every password
 verify.
@@ -2152,7 +2157,7 @@ email = email`, and the same for `roles` (`role_name`, `description`), `files`
 - [ ] The health check is the **CMD** form, `bun scripts/healthcheck.ts`, with
       `Timeout` 5 s and `Retries` 5; the restart policy restarts on a non-zero
       exit (§7).
-- [ ] Bun 1.4.4 and SQLite ≥ 3.51.3 recorded; readiness `ok` with
+- [ ] Bun 1.4.5 and SQLite ≥ 3.51.3 recorded; readiness `ok` with
       `checks.postgres` true, and PostgreSQL also reached once from outside the
       container (§8).
 - [ ] Persistence proven across a redeploy; sentinel retained and its value

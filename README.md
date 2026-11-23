@@ -50,11 +50,23 @@ Tests and app startup do not run type checking automatically. Run
 Current commands and deployment instructions use `bun check`. Historical
 review results retain the TypeScript commands that actually produced them.
 
-## Bun 1.4.4 adoption
+## Bun 1.4.5 adoption
+
+The [release notes](https://bun.com/blog/bun-v1.4.5) describe a security
+release: HTTP/1.1, HTTP/3, TLS, DNS and Zstandard fixes, plus SQLite 3.54. The
+workspace runtime pins, `@types/bun` and both Dockerfiles use this release; CI
+reads the root pin automatically.
+
+| Change                                | Project decision                                                                                                                     |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Security and dependency fixes         | Supplied by the runtime/image upgrade; no code change.                                                                               |
+| SQLite 3.54 `ALTER TABLE` restriction | `lib/sqlite` migrations never add, rename or drop a `rowid`, `oid` or `_rowid_` column, and no code calls `setAuthorizer()`.         |
+| Stricter custom root CA validation    | The app trusts only bundled roots. The SMTP deadline test's loopback CA is the one custom root, and the process tier passes with it. |
+
+### Bun 1.4.4 adoption
 
 The [release notes](https://bun.com/blog/bun-v1.4.4) were checked against the
-runtime, tooling and database integrations. The workspace runtime pins and both
-Dockerfiles use this release; CI reads the root pin automatically.
+runtime, tooling and database integrations.
 
 | Feature                                                        | Project decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -70,11 +82,9 @@ Dockerfiles use this release; CI reads the root pin automatically.
 | `bun pm fetch`                                                 | The Dockerfiles already cache dependency installs before copying source; no additional fetch/offline layer is needed for the current build.                                                                                                                                                                                                                                                                                                                                                        |
 | SQL transforms, COPY streams and SQLite functions/hooks        | No current application requirement. Keep Drizzle's column mapping and the existing bounded cache/rate-limit operations.                                                                                                                                                                                                                                                                                                                                                                            |
 
-`@types/bun@1.4.4` was not published when this update was made; both apps retain
-the latest published wrapper, `@types/bun@1.4.3`, and its matching `bun-types`.
 Renovate continues to group Bun runtime, Docker and type updates.
 
-### Earlier adoption
+### Bun 1.4.3 adoption
 
 The [release notes](https://bun.com/blog/bun-v1.4.3) were checked against the
 current integrations and deployment:

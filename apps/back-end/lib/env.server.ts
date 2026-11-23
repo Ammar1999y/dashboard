@@ -7,6 +7,7 @@ import {
 } from '@/lib/crypto/keyring';
 import { validateOtpKeyConfiguration } from '@/lib/otp/key';
 import { R2_PRIVATE_BUCKET, R2_PUBLIC_BUCKET } from '@/lib/r2/buckets';
+import { R2_ENDPOINT } from '@/lib/r2/endpoint';
 import { R2_PUBLIC_URL } from '@/lib/r2/public-url';
 
 import { logLine } from '@/utils/log';
@@ -62,7 +63,9 @@ const R2_CREDENTIALS = [
  * - one half of the cache-purge pair, which would look configured and do nothing;
  * - one bucket under both names, where a publish would copy an object onto
  *   itself and then delete the only copy;
- * - an `R2_PUBLIC_URL` that is not an https origin (`lib/r2/public-url.ts`).
+ * - an `R2_PUBLIC_URL` that is not an https origin (`lib/r2/public-url.ts`);
+ * - an `R2_ENDPOINT` that is not an origin, or any `R2_ENDPOINT` in production
+ *   (`lib/r2/endpoint.ts`).
  *
  * Only the presence rules are production-gated. The shape rules run in every
  * environment, because a malformed value is wrong everywhere.
@@ -114,7 +117,17 @@ function r2ConfigurationErrors(production: boolean): string[] {
       'R2_PUBLIC_BUCKET and R2_PRIVATE_BUCKET must name different buckets'
     );
 
+  if (R2_ENDPOINT.state === 'invalid')
+    errors.push(
+      'R2_ENDPOINT must be an http or https origin with no path, query, fragment or credentials'
+    );
+
   if (!production) return errors;
+
+  if (R2_ENDPOINT.state !== 'unset')
+    errors.push(
+      'R2_ENDPOINT is a development and test override; unset it in production'
+    );
 
   if (!publicBucket && !privateBucket)
     errors.push(
@@ -185,6 +198,18 @@ function betterAuthSecretError(): string | null {
   return null;
 }
 
+/** `TURNSTILE_SITEVERIFY_URL`, the stand-in `lib/captcha.ts` posts to. */
+function siteverifyOverrideError(production: boolean): string | null {
+  const value = process.env.TURNSTILE_SITEVERIFY_URL;
+  if (!value) return null;
+  if (production)
+    return 'TURNSTILE_SITEVERIFY_URL is a development and test override; unset it in production';
+  const url = URL.parse(value);
+  return url && (url.protocol === 'http:' || url.protocol === 'https:')
+    ? null
+    : 'TURNSTILE_SITEVERIFY_URL must be an http or https URL';
+}
+
 function assertEnv(): void {
   const missing: string[] = [];
 
@@ -201,6 +226,9 @@ function assertEnv(): void {
   }
 
   if (missing.length > 0) throw new Error(missingServerEnvMessage(missing));
+
+  const siteverifyError = siteverifyOverrideError(production);
+  if (siteverifyError) throw new Error(siteverifyError);
 
   const r2Errors = r2ConfigurationErrors(production);
   if (r2Errors.length > 0)

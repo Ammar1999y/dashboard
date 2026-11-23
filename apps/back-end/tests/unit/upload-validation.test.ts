@@ -4639,12 +4639,15 @@ describe('the SVG worker', () => {
   };
 
   const runChild = async (...argv: string[]) => {
-    const proc = Bun.spawn(['bun', '--no-env-file', BOOT_CHILD, ...argv], {
-      env: { PATH: process.env.PATH ?? '' },
-      stdout: 'pipe',
-      stderr: 'pipe',
-      timeout: 45_000,
-    });
+    const proc = Bun.spawn(
+      [process.execPath, '--no-env-file', BOOT_CHILD, ...argv],
+      {
+        env: { PATH: process.env.PATH ?? '' },
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout: 45_000,
+      }
+    );
     const [out, err, code] = await Promise.all([
       new Response(proc.stdout).text(),
       new Response(proc.stderr).text(),

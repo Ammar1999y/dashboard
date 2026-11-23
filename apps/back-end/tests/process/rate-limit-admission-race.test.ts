@@ -61,7 +61,7 @@ function spawnChild(
 ) {
   const child = Bun.spawn(
     [
-      'bun',
+      process.execPath,
       '--no-env-file',
       CHILD,
       key,

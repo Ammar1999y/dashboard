@@ -13,12 +13,15 @@ const CHILD = './tests/fixtures/_deferred-work-child.ts';
 async function runChild(
   mode: 'none' | 'never' | 'late' | 'settles-late'
 ): Promise<{ exitCode: number; output: string }> {
-  const child = Bun.spawn(['bun', 'test', '--timeout=30000', CHILD], {
-    cwd: BACK_END,
-    env: { ...process.env, DEFERRED_WORK: mode },
-    stdout: 'pipe',
-    stderr: 'pipe',
-  });
+  const child = Bun.spawn(
+    [process.execPath, 'test', '--timeout=30000', CHILD],
+    {
+      cwd: BACK_END,
+      env: { ...process.env, DEFERRED_WORK: mode },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    }
+  );
   const [out, err, exitCode] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),

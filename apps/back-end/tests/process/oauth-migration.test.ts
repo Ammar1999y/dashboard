@@ -74,7 +74,7 @@ test('OAuth migration applies cleanly and upgrades the previous schema through t
         }
         for (let repetition = 0; repetition < 2; repetition++) {
           const child = Bun.spawn(
-            ['bun', '--no-env-file', 'scripts/migrate.ts'],
+            [process.execPath, '--no-env-file', 'scripts/migrate.ts'],
             {
               env: { ...process.env, DATABASE_URL: url },
               stdout: 'pipe',

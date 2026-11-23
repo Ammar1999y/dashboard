@@ -210,7 +210,7 @@ test('one bucket under both names is refused: a publish would delete its only ob
 async function run(
   secretEnv: Record<string, string>
 ): Promise<{ ok: boolean; message: string }> {
-  const proc = Bun.spawn(['bun', '--no-env-file', RUNNER], {
+  const proc = Bun.spawn([process.execPath, '--no-env-file', RUNNER], {
     env: { ...REQUIRED, ...secretEnv, PATH: process.env.PATH ?? '' },
     stdout: 'pipe',
     stderr: 'pipe',

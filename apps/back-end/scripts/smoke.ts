@@ -85,7 +85,7 @@ interface Check {
  */
 const SERVER_COMMAND = process.env.SMOKE_SERVER_BINARY
   ? [process.env.SMOKE_SERVER_BINARY]
-  : ['bun', '--bun', 'server.ts'];
+  : [process.execPath, '--bun', 'server.ts'];
 
 const server = Bun.spawn([...SERVER_COMMAND], {
   env: {

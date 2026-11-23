@@ -6,7 +6,7 @@
     "apps/*",
     "packages/*"
   ],
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.4.5",
   "engines": {
     "npm": "use bun (run: node scripts/require-bun.mjs)",
     "yarn": "use bun (run: node scripts/require-bun.mjs)",

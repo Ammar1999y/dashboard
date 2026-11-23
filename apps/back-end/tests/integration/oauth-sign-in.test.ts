@@ -119,7 +119,11 @@ describe('Google sign-in through the routed OAuth exchange', () => {
   });
   test('Google honors test-only required-email-verification without changing the shipped default', async () => {
     const child = Bun.spawn(
-      ['bun', '--no-env-file', 'tests/fixtures/_oauth-required-email-child.ts'],
+      [
+        process.execPath,
+        '--no-env-file',
+        'tests/fixtures/_oauth-required-email-child.ts',
+      ],
       {
         cwd: process.cwd(),
         env: { ...process.env },

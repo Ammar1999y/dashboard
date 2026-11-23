@@ -18,7 +18,13 @@ import { getClientIp } from './http/client-ip';
 // https://developers.cloudflare.com/turnstile/troubleshooting/testing/
 const TEST_SECRET_KEY = '1x0000000000000000000000000000000AA';
 
+/**
+ * `TURNSTILE_SITEVERIFY_URL` stands in for Cloudflare in a process the test
+ * preload cannot reach (`tests/process/compiled-server.test.ts`);
+ * `lib/env.server.ts` refuses it in production.
+ */
 const SITEVERIFY_URL =
+  process.env.TURNSTILE_SITEVERIFY_URL ||
   'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
 const SITEVERIFY_TIMEOUT_MS = 3000;

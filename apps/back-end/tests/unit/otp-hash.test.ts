@@ -35,7 +35,7 @@ async function run(
   env: Record<string, string>,
   argv: string[]
 ): Promise<{ code: number; out: string; err: string }> {
-  const proc = Bun.spawn(['bun', '--no-env-file', RUNNER, ...argv], {
+  const proc = Bun.spawn([process.execPath, '--no-env-file', RUNNER, ...argv], {
     env: { ...BASE_ENV, ...env },
     stdout: 'pipe',
     stderr: 'pipe',

@@ -27,7 +27,7 @@ interface Report {
 }
 
 async function roundTripUnder(timeZone: string): Promise<Report> {
-  const child = Bun.spawn(['bun', '--no-env-file', CHILD], {
+  const child = Bun.spawn([process.execPath, '--no-env-file', CHILD], {
     cwd: path.join(import.meta.dir, '..', '..'),
     env: { ...process.env, TZ: timeZone },
     stdout: 'pipe',

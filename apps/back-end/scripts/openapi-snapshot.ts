@@ -105,7 +105,11 @@ async function generate(): Promise<unknown> {
   try {
     const outfile = path.join(scratch, 'document.json');
     const child = Bun.spawnSync(
-      ['bun', '--no-env-file', path.relative(WORKSPACE_ROOT, import.meta.path)],
+      [
+        process.execPath,
+        '--no-env-file',
+        path.relative(WORKSPACE_ROOT, import.meta.path),
+      ],
       {
         cwd: WORKSPACE_ROOT,
         env: { ...snapshotEnv(scratch), [CHILD_OUTFILE]: outfile },
@@ -128,7 +132,7 @@ async function generate(): Promise<unknown> {
 /** The bytes `bun fmt` would leave, so the snapshot passes `format:check` as written. */
 function formatted(document: unknown): string {
   const result = Bun.spawnSync(
-    ['bun', 'fmt', '--no-script', `--stdin-filepath=${SNAPSHOT}`],
+    [process.execPath, 'fmt', '--no-script', `--stdin-filepath=${SNAPSHOT}`],
     {
       cwd: WORKSPACE_ROOT,
       stdin: new TextEncoder().encode(JSON.stringify(sortedKeys(document))),

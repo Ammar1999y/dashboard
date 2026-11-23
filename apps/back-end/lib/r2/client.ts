@@ -15,6 +15,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { logLine } from '@/utils/log';
 
 import { R2_PRIVATE_BUCKET, R2_PUBLIC_BUCKET } from './buckets';
+import { R2_ENDPOINT } from './endpoint';
 import { R2_PUBLIC_URL } from './public-url';
 
 const R2_ACCOUNT_ID = process.env.R2_ACCOUNT_ID;
@@ -58,7 +59,10 @@ const R2_CALL_DEADLINE_MS =
   R2_MAX_ATTEMPTS * (R2_CONNECTION_TIMEOUT_MS + R2_REQUEST_TIMEOUT_MS);
 
 const r2Client = new S3Client({
-  endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  endpoint:
+    R2_ENDPOINT.state === 'valid'
+      ? R2_ENDPOINT.origin
+      : `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
   credentials: {
     accessKeyId: R2_ACCESS_KEY_ID || '',
     secretAccessKey: R2_SECRET_ACCESS_KEY || '',

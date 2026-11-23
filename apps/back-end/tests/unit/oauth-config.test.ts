@@ -57,7 +57,7 @@ test.each([
   async (config) => {
     const child = Bun.spawn(
       [
-        'bun',
+        process.execPath,
         '--no-env-file',
         '-e',
         "await import('./lib/auth/oauth/config.ts')",

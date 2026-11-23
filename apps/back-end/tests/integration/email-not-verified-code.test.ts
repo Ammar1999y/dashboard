@@ -44,7 +44,7 @@ const reportSchema = z.object({
 });
 
 test('the login gate answers its own message under its own code, and does not log it', async () => {
-  const child = Bun.spawn(['bun', '--no-env-file', RUNNER], {
+  const child = Bun.spawn([process.execPath, '--no-env-file', RUNNER], {
     cwd: process.cwd(),
     env: { ...process.env, NEXT_PUBLIC_ENABLED_OTP_CHANNELS: 'email' },
     stdout: 'pipe',

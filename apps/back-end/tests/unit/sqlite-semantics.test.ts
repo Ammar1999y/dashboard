@@ -75,7 +75,7 @@ async function runChild(): Promise<ChildResult> {
     deletePrefix: extractSql(CACHE, 'SQL_DELETE_PREFIX'),
   };
 
-  const proc = Bun.spawn(['bun', CHILD, JSON.stringify(sql)], {
+  const proc = Bun.spawn([process.execPath, CHILD, JSON.stringify(sql)], {
     stdout: 'pipe',
     stderr: 'pipe',
   });

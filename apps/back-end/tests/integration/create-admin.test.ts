@@ -42,11 +42,14 @@ async function runScript(
   args: readonly string[],
   env: Record<string, string | undefined> = process.env
 ): Promise<Run> {
-  const child = Bun.spawn(['bun', '--no-env-file', SCRIPT, ...args], {
-    env,
-    stdout: 'pipe',
-    stderr: 'pipe',
-  });
+  const child = Bun.spawn(
+    [process.execPath, '--no-env-file', SCRIPT, ...args],
+    {
+      env,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    }
+  );
   const [stdout, stderr, exit] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),

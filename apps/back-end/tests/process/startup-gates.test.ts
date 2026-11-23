@@ -125,7 +125,7 @@ async function bootWith(
   env: Record<string, string>,
   options: { expectListen?: boolean } = {}
 ): Promise<Outcome> {
-  const child = Bun.spawn(['bun', '--no-env-file', SERVER], {
+  const child = Bun.spawn([process.execPath, '--no-env-file', SERVER], {
     cwd: REPO_ROOT,
     env,
     stdout: 'pipe',
@@ -193,7 +193,7 @@ async function bootUntilListening(
   port: number,
   overrides: Record<string, string>
 ): Promise<{ listening: boolean; stderr: string }> {
-  const child = Bun.spawn(['bun', '--no-env-file', SERVER], {
+  const child = Bun.spawn([process.execPath, '--no-env-file', SERVER], {
     cwd: REPO_ROOT,
     env: { ...baseEnv(tempSqliteDir()), PORT: String(port), ...overrides },
     stdout: 'pipe',
@@ -310,6 +310,36 @@ describe('the production environment gate refuses a missing variable', () => {
 
     expect(outcome.exitCode).not.toBe(0);
     expect(outcome.output).toInclude('R2_PUBLIC_URL');
+  }, 60_000);
+
+  test('an object-store endpoint override fails a production boot', async () => {
+    const outcome = await bootWith({
+      ...productionEnv(tempSqliteDir()),
+      R2_ENDPOINT: 'http://127.0.0.1:9000',
+    });
+
+    expect(outcome.exitCode).not.toBe(0);
+    expect(outcome.output).toInclude('R2_ENDPOINT');
+  }, 60_000);
+
+  test('a captcha endpoint override fails a production boot', async () => {
+    const outcome = await bootWith({
+      ...productionEnv(tempSqliteDir()),
+      TURNSTILE_SITEVERIFY_URL: 'http://127.0.0.1:9000/siteverify',
+    });
+
+    expect(outcome.exitCode).not.toBe(0);
+    expect(outcome.output).toInclude('TURNSTILE_SITEVERIFY_URL');
+  }, 60_000);
+
+  test('a malformed object-store endpoint override fails a development boot', async () => {
+    const outcome = await bootWith({
+      ...baseEnv(tempSqliteDir()),
+      R2_ENDPOINT: 'http://127.0.0.1:9000/bucket',
+    });
+
+    expect(outcome.exitCode).not.toBe(0);
+    expect(outcome.output).toInclude('R2_ENDPOINT');
   }, 60_000);
 
   test.each([
@@ -619,7 +649,7 @@ describe('a production-posture boot serves the production header set', () => {
     // gate. A regression that drops HSTS or breaks a production-only module-load
     // path passed every gate and would be found by the first production request.
     const dir = tempSqliteDir();
-    const child = Bun.spawn(['bun', '--no-env-file', SERVER], {
+    const child = Bun.spawn([process.execPath, '--no-env-file', SERVER], {
       cwd: REPO_ROOT,
       env: { ...productionEnv(dir), PORT: String(BOOT_PORT + 1) },
       stdout: 'pipe',
@@ -674,7 +704,7 @@ describe('a production-posture boot serves the production header set', () => {
   test('the served document is generated after listening, before any request asks for it', async () => {
     // The generation is one synchronous block of a few hundred milliseconds;
     // left to the first authorised request, every request in flight waits on it.
-    const child = Bun.spawn(['bun', '--no-env-file', SERVER], {
+    const child = Bun.spawn([process.execPath, '--no-env-file', SERVER], {
       cwd: REPO_ROOT,
       env: { ...productionEnv(tempSqliteDir()), PORT: String(BOOT_PORT + 9) },
       stdout: 'pipe',
@@ -731,7 +761,7 @@ describe('a second process on one SQLITE_DIR', () => {
   test('boots and serves, without registering the schedule', async () => {
     const dir = tempSqliteDir();
     const spawn = (port: number) =>
-      Bun.spawn(['bun', '--no-env-file', SERVER], {
+      Bun.spawn([process.execPath, '--no-env-file', SERVER], {
         cwd: REPO_ROOT,
         env: { ...baseEnv(dir), PORT: String(port) },
         stdout: 'pipe',
@@ -783,7 +813,7 @@ describe('the shutdown coordinator', () => {
     'a clean SIGTERM stops the schedule, closes the stores, and exits 0',
     async () => {
       const dir = tempSqliteDir();
-      const child = Bun.spawn(['bun', '--no-env-file', SERVER], {
+      const child = Bun.spawn([process.execPath, '--no-env-file', SERVER], {
         cwd: REPO_ROOT,
         env: { ...baseEnv(dir), PORT: String(BOOT_PORT + 2) },
         stdout: 'pipe',

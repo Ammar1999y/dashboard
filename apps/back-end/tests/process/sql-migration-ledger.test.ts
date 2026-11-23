@@ -65,11 +65,14 @@ async function runMigrate(): Promise<{
   stdout: string;
   stderr: string;
 }> {
-  const child = Bun.spawn(['bun', '--no-env-file', 'scripts/migrate.ts'], {
-    env: { ...process.env, DATABASE_URL: url },
-    stdout: 'pipe',
-    stderr: 'pipe',
-  });
+  const child = Bun.spawn(
+    [process.execPath, '--no-env-file', 'scripts/migrate.ts'],
+    {
+      env: { ...process.env, DATABASE_URL: url },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    }
+  );
   const [stdout, stderr, exit] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),

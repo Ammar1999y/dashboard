@@ -39,7 +39,7 @@
     "preflight:two-factor": "bun scripts/check-two-factor-rollout.ts",
     "test:matrix": "bun tests/helpers/run.ts matrix"
   },
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.4.5",
   "engines": {
     "npm": "use bun (run: node ../../scripts/require-bun.mjs)",
     "yarn": "use bun (run: node ../../scripts/require-bun.mjs)",
@@ -68,7 +68,7 @@
     "@eslint/eslintrc": "^3",
     "@ianvs/prettier-plugin-sort-imports": "^4",
     "@redocly/openapi-core": "2.79.0",
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.4.5",
     "@types/jsdom": "^30",
     "@types/node": "^26",
     "ajv": "8.20.0",

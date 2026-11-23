@@ -271,12 +271,15 @@ describe('the migration gate', () => {
               where created_at = ${edited.when}`
       );
 
-      const proc = Bun.spawn(['bun', '--no-env-file', MIGRATE_SCRIPT], {
-        cwd: path.dirname(path.dirname(MIGRATE_SCRIPT)),
-        env: { ...process.env, DATABASE_URL: url },
-        stdout: 'pipe',
-        stderr: 'pipe',
-      });
+      const proc = Bun.spawn(
+        [process.execPath, '--no-env-file', MIGRATE_SCRIPT],
+        {
+          cwd: path.dirname(path.dirname(MIGRATE_SCRIPT)),
+          env: { ...process.env, DATABASE_URL: url },
+          stdout: 'pipe',
+          stderr: 'pipe',
+        }
+      );
       [out, err, code] = await Promise.all([
         new Response(proc.stdout).text(),
         new Response(proc.stderr).text(),

@@ -30,7 +30,7 @@ interface Outcome {
 }
 
 async function run(mode: 'signal' | 'deadline'): Promise<Outcome> {
-  const proc = Bun.spawn(['bun', '--no-env-file', RUNNER, mode], {
+  const proc = Bun.spawn([process.execPath, '--no-env-file', RUNNER, mode], {
     env: R2_ENV,
     stdout: 'pipe',
     stderr: 'pipe',

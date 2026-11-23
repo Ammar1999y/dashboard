@@ -453,8 +453,8 @@ export const updatePermission = endpoint({
 
 ### 7.3 AOT and the single binary (D15)
 
-- **AOT.** The build dry-runs the app; registration must match at build and run time, but it depends on `NEXT_PUBLIC_*` flags and `NODE_ENV`. The dry run must not open Postgres, SQLite or the writer lock (`Manifest.isCapturing()`). Later, measured on 2 stable.
-- **`bun build --compile`.** Native modules (`argon2`) and runtime-read files (migrations) need checking. Later, as a deployment item; server steps would go to `apps/back-end/reports/coolify-deployment.md`.
+- **AOT.** The build dry-runs the app; registration must match at build and run time, but it depends on `NEXT_PUBLIC_*` flags and `NODE_ENV`. The dry run must not open Postgres, SQLite or the writer lock (`Manifest.isCapturing()`). Later, measured on 2 stable. It is also the precondition for embedding `--disallow-code-generation-from-strings` in the executable: without AOT, Elysia builds every route handler with `new Function` (`elysia/dist/compile/handler/jit.mjs`), which the flag refuses, so every route would fail.
+- **`bun build --compile`.** Adopted 2026-11-21: production runs `scripts/build-binary.ts`'s executable (argon2's prebuild is selected at build; migrations stay a source script). `tests/process/compiled-server.test.ts` covers it. AOT stays later.
 
 ## 8. Every piece against its alternative (D14)
 

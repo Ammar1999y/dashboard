@@ -8,7 +8,7 @@
 # refuses an image whose Bun is older than `packageManager`, and `server.ts`
 # logs when it is newer, so a forgotten bump here fails the build or shows in
 # the boot log rather than passing silently.
-FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS manifests
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS manifests
 WORKDIR /app
 # The install guard would otherwise try to repair the toolchain over the
 # network; inside a build the image IS the toolchain.
@@ -23,7 +23,7 @@ COPY apps/front-end/package.json apps/front-end/
 COPY packages/shared/package.json packages/shared/
 
 # Development dependencies too: the typecheck includes tests and tooling that
-# import them. No application code runs here, so the stage needs no environment.
+# import them.
 #
 # `--filter` runs the selected workspaces' lifecycle scripts and NOT the root's,
 # so the Bun guard reaches this build through `apps/back-end/package.json`'s
@@ -33,7 +33,42 @@ RUN bun install --frozen-lockfile --filter @app/back-end --filter @app/shared
 COPY packages/shared packages/shared
 COPY apps/back-end apps/back-end
 WORKDIR /app/apps/back-end
-RUN bun run build && touch /verified
+RUN bun run build
+# For the machine building the image, which is the one that runs it.
+RUN case "$(uname -m)" in \
+      x86_64) arch=x64 ;; \
+      aarch64) arch=arm64 ;; \
+      *) echo "no compile target for $(uname -m)" >&2; exit 1 ;; \
+    esac \
+  && bun scripts/build-binary.ts --target="bun-linux-$arch" --outfile=/compiled/api
+# The executable boots here in production posture before the image exists, so
+# one that cannot start on Linux fails the build and the running release stays.
+# Throwaway values; PostgreSQL is deliberately unreachable (`scripts/smoke.ts`).
+RUN key() { bun -e 'console.log(crypto.getRandomValues(Buffer.alloc(32)).toString("base64url"))'; } \
+  && keyring() { printf '{"smoke":{"generation":1,"secret":"%s"}}' "$(key)"; } \
+  && mkdir -p /tmp/smoke-sqlite \
+  && env NODE_ENV=production \
+    PUBLIC_URL=http://localhost:3000 \
+    DATABASE_URL=postgres://smoke:smoke@127.0.0.1:1/smoke \
+    SQLITE_DIR=/tmp/smoke-sqlite \
+    NEXT_PUBLIC_ENABLED_OTP_CHANNELS=email \
+    SMTP_USER=smoke@example.invalid \
+    SMTP_PASS=smoke \
+    TURNSTILE_SECRET_KEY=smoke \
+    BETTER_AUTH_SECRET="$(key)" \
+    PASSWORD_PEPPER_ACTIVE_ID=smoke \
+    PASSWORD_PEPPER_KEYRING="$(keyring)" \
+    OTP_HMAC_ACTIVE_ID=smoke \
+    OTP_HMAC_KEYRING="$(keyring)" \
+    R2_ACCOUNT_ID=smoke \
+    R2_ACCESS_KEY_ID=smoke \
+    R2_SECRET_ACCESS_KEY=smoke \
+    R2_PUBLIC_BUCKET=smoke-public \
+    R2_PRIVATE_BUCKET=smoke-private \
+    R2_PUBLIC_URL=https://media.example.invalid \
+    SMOKE_SERVER_BINARY=/compiled/api \
+    bun run smoke \
+  && rm -rf /tmp/smoke-sqlite
 
 FROM manifests AS runtime
 # Coolify's HTTP health check runs `curl -f` (with a `wget` fallback) INSIDE the
@@ -45,9 +80,10 @@ RUN apt-get update \
 RUN bun install --frozen-lockfile --production --filter @app/back-end --filter @app/shared
 COPY packages/shared packages/shared
 COPY apps/back-end apps/back-end
-# BuildKit skips a stage the target does not copy from, so this empty stamp is
-# what makes the runtime stage wait for `verify` to pass. Nothing reads it.
-COPY --from=verify /verified /verified
+# The server runs from this executable. The sources and production
+# dependencies above stay for the operator scripts run inside the container:
+# `db:migrate`, `create-admin`, the health check and the preflights.
+COPY --from=verify /compiled/api /app/bin/api
 # `SQLITE_DIR` as `reports/coolify-deployment.md` §4 sets it; the two must
 # agree. A new named volume inherits this owner and mode; one created while the
 # process ran as root needs the one-time `chown` described there.
@@ -63,7 +99,7 @@ EXPOSE 3000
 # above stays root-owned, so code run through an upload parser cannot rewrite
 # the application or its `node_modules`.
 USER bun
-# The exec form, and the server invoked directly rather than through
+# The exec form, and the executable invoked directly rather than through
 # `bun run start`: both are required for `SIGTERM` to reach the handlers in
 # `server.ts`, which every graceful-shutdown guarantee in
 # `reports/coolify-deployment.md` depends on — Docker signals PID 1 and nothing
@@ -71,6 +107,7 @@ USER bun
 # single-script path (oven-sh/bun#41478; only `--filter`/`--parallel` do), and
 # a shell form would make `sh` PID 1 unless it `exec`s.
 #
-# `NODE_ENV=production` is the `ENV` above, which is what `start` also sets; if
-# that script gains anything else, this line has to gain it too.
-CMD ["bun", "--bun", "server.ts"]
+# `NODE_ENV=production` is the `ENV` above, read at run time
+# (`scripts/build-binary.ts`), which is what `start` also sets; if that script
+# gains anything else, this line has to gain it too.
+CMD ["/app/bin/api"]

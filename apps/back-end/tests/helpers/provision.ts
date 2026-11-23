@@ -263,7 +263,11 @@ async function writeFingerprint(
  */
 async function migrateInto(url: string): Promise<void> {
   const proc = Bun.spawn(
-    ['bun', '--no-env-file', path.join(REPO_ROOT, 'scripts', 'migrate.ts')],
+    [
+      process.execPath,
+      '--no-env-file',
+      path.join(REPO_ROOT, 'scripts', 'migrate.ts'),
+    ],
     {
       cwd: REPO_ROOT,
       env: { ...process.env, DATABASE_URL: url },

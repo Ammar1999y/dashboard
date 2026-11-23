@@ -38,12 +38,15 @@ afterEach(() => {
 });
 
 async function startHolder(directory: string) {
-  const child = Bun.spawn(['bun', '--no-env-file', HOLDER, directory], {
-    cwd: path.join(import.meta.dir, '..', '..'),
-    env: { ...process.env, NODE_ENV: 'development' },
-    stdout: 'pipe',
-    stderr: 'pipe',
-  });
+  const child = Bun.spawn(
+    [process.execPath, '--no-env-file', HOLDER, directory],
+    {
+      cwd: path.join(import.meta.dir, '..', '..'),
+      env: { ...process.env, NODE_ENV: 'development' },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    }
+  );
 
   const reader = child.stdout.getReader();
   const decoder = new TextDecoder();

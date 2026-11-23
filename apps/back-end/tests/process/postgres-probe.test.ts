@@ -42,7 +42,7 @@ interface Outcome {
 }
 
 async function runChild(mode: 'silent' | 'refusing'): Promise<Outcome> {
-  const child = Bun.spawn(['bun', '--no-env-file', CHILD, mode], {
+  const child = Bun.spawn([process.execPath, '--no-env-file', CHILD, mode], {
     cwd: path.join(import.meta.dir, '..', '..'),
     env: { ...process.env, NODE_ENV: 'development' },
     stdout: 'pipe',

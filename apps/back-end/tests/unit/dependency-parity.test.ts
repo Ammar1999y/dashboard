@@ -67,7 +67,7 @@ function writeTree(
 }
 
 function run(root: string) {
-  const child = Bun.spawnSync(['bun', SCRIPT, root], {
+  const child = Bun.spawnSync([process.execPath, SCRIPT, root], {
     stdout: 'pipe',
     stderr: 'pipe',
   });

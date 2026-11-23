@@ -109,7 +109,7 @@ test('a migrations folder missing a schema migration fails the gate, naming what
     JSON.stringify({ ...journal, entries: rawEntries.slice(0, position) })
   );
 
-  const child = Bun.spawnSync(['bun', SCRIPT, copy], {
+  const child = Bun.spawnSync([process.execPath, SCRIPT, copy], {
     cwd: WORKSPACE_ROOT,
     stdin: 'ignore',
     stdout: 'pipe',

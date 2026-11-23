@@ -24,7 +24,7 @@ const R2_ENV = {
 async function run(
   argv: string[]
 ): Promise<{ code: number; out: string; err: string }> {
-  const proc = Bun.spawn(['bun', '--no-env-file', RUNNER, ...argv], {
+  const proc = Bun.spawn([process.execPath, '--no-env-file', RUNNER, ...argv], {
     env: R2_ENV,
     stdout: 'pipe',
     stderr: 'pipe',

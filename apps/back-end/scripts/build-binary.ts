@@ -4,8 +4,10 @@
  * `bun scripts/build-binary.ts --target=bun-linux-x64 --outfile=<path>`:
  * compiles the server and the SVG worker into one standalone executable.
  *
- * An evaluation build: production still runs `bun --bun server.ts`. The CI
- * `binary` job boots what this writes; nothing deploys it.
+ * Production runs what this writes: the Dockerfile compiles it for the build
+ * machine and boots it before the image exists. The paths bundling can break are
+ * driven through it by `tests/process/compiled-server.test.ts`, and the CI
+ * `binary` job checks its production posture and `SIGTERM` on Linux.
  *
  * Bundling breaks four spots in dependencies, each patched at load below. A
  * patch that stops matching fails the build, and an unminified pass refuses
@@ -183,10 +185,13 @@ report(inspection, 'bundle');
 const missing = PATCHES.filter((label) => !applied.has(label));
 if (missing.length > 0) fail(`patches never ran: ${missing.join(', ')}`);
 
+// With its separator: in the image the checkout is `/app`, which bare would
+// match `/apple`, `/application` and `/apply` in the bundle.
+const rootWithSeparator = `${REPOSITORY}${path.sep}`;
 const buildPaths = [
-  REPOSITORY,
-  JSON.stringify(REPOSITORY).slice(1, -1),
-  REPOSITORY.replaceAll('\\', '/'),
+  rootWithSeparator,
+  JSON.stringify(rootWithSeparator).slice(1, -1),
+  rootWithSeparator.replaceAll('\\', '/'),
 ];
 const leaks: string[] = [];
 for (const output of inspection.outputs) {
@@ -214,7 +219,9 @@ const executable = await Bun.build({
   bytecode: true,
   // Embedded in the executable, so logged stack frames name source lines.
   sourcemap: 'linked',
-  compile: { target, outfile, autoloadBunfig: false },
+  // Configuration comes from the environment alone, never from a `.env` or
+  // `bunfig.toml` that happens to sit in the working directory.
+  compile: { target, outfile, autoloadBunfig: false, autoloadDotenv: false },
 });
 report(executable, 'compile');
 console.log(

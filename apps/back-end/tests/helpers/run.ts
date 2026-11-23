@@ -504,7 +504,7 @@ try {
     if (row.name) console.log(`\n── configuration: ${row.name} ──`);
     const child = Bun.spawn(
       [
-        'bun',
+        process.execPath,
         'test',
         '--no-env-file',
         ...flags,

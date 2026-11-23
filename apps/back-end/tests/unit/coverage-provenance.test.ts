@@ -63,7 +63,7 @@ async function runGate(report: string): Promise<{
   exitCode: number;
   output: string;
 }> {
-  const child = Bun.spawn(['bun', '--no-env-file', GATE, report], {
+  const child = Bun.spawn([process.execPath, '--no-env-file', GATE, report], {
     cwd: REPO_ROOT,
     stdout: 'pipe',
     stderr: 'pipe',

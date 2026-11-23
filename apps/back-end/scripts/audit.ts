@@ -94,7 +94,7 @@ async function runAudit(): Promise<{
   stdout: string;
   output: string;
 }> {
-  const audit = Bun.spawn(['bun', 'audit', '--json'], {
+  const audit = Bun.spawn([process.execPath, 'audit', '--json'], {
     stdout: 'pipe',
     stderr: 'pipe',
   });

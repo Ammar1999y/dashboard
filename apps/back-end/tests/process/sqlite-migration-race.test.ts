@@ -84,7 +84,7 @@ async function raceOpens(count: number): Promise<{
   // Spawned inside one `Promise.all` rather than awaited one at a time, so the
   // process starts and the connection opens genuinely overlap.
   const children = Array.from({ length: count }, () =>
-    Bun.spawn(['bun', '--no-env-file', CHILD], {
+    Bun.spawn([process.execPath, '--no-env-file', CHILD], {
       cwd: path.join(import.meta.dir, '..', '..'),
       env: { ...process.env, SQLITE_DIR: scratch.dir },
       stdout: 'pipe',
