@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from 'bun:test';
+import { afterAll, afterEach, describe, expect, mock, test } from 'bun:test';
 
 import { sanitizeFilename } from '@app/shared/filename';
 import {
@@ -84,9 +84,17 @@ void mock.module('@/lib/files/shrink', () => ({
 }));
 
 // The library's script URL is made absolute against the page, which Bun has none of.
+// Put back afterwards: test files share one process, and a later file installs
+// its own `location`.
+const realLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
 Object.defineProperty(globalThis, 'location', {
   value: new URL('http://localhost:3000/'),
   configurable: true,
+  writable: true,
+});
+afterAll(() => {
+  if (realLocation) Object.defineProperty(globalThis, 'location', realLocation);
+  else Reflect.deleteProperty(globalThis, 'location');
 });
 
 const { FileError, prepareFile } = await import('@/lib/files/prepare');
