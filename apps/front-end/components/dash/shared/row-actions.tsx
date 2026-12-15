@@ -1,27 +1,85 @@
 import type { Entity } from './entity';
+import type { RowAction, RowActionSpec } from './row-action-bar';
 import type { DataTableFeatures } from '@/components/ui/data-table';
+import type { RowActions as RowFlags } from '@app/shared/responses/permissions';
 import type { EntityID } from '@app/shared/types';
 import type { QueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 
 import { useRouter } from 'next/router';
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { MSG_CONFIRM_DELETE } from '@/constants/messages';
+import {
+  MSG_CONFIRM_DELETE,
+  MSG_ROW_DELETE,
+  MSG_ROW_DELETE_CONFIRM,
+  MSG_ROW_DELETE_PENDING,
+  MSG_ROW_EDIT,
+  MSG_ROW_VIEW,
+} from '@/constants/messages';
 import { api } from '@/lib/api/client';
 import { cacheRemoved } from '@/lib/api/query-cache';
 
-import { Button } from '@/components/ui/button';
-import { actionsColumn } from '@/components/ui/data-table';
-import { Icon } from '@/components/ui/icon';
-import { Link } from '@/components/ui/link';
-import { LabelTooltip } from '@/components/ui/tooltip';
-
 import { useResourceAccess } from './access';
-import { ConfirmAction } from './confirm-action';
+import { RowActionBar, rowActionBarColumn } from './row-action-bar';
 
 type AfterDelete = (queryClient: QueryClient, id: EntityID) => void;
+
+const ENTITY_ACTIONS = {
+  edit: { id: 'edit', priority: 'primary' },
+  delete: { id: 'delete', priority: 'primary' },
+} as const satisfies Record<string, RowActionSpec>;
+
+interface EntityActionsInput {
+  noun: string;
+  /** The row's own name, shown in the delete confirmation. */
+  name: string;
+  canEdit: boolean;
+  canDelete: boolean;
+  /** The edit link opens the record read only. */
+  readOnly: boolean;
+  editHref: string;
+  remove: () => Promise<void | { message?: string }>;
+}
+
+/** An entity row's actions: edit (or view) and a confirmed delete, each when granted. */
+export function entityRowActions({
+  noun,
+  name,
+  canEdit,
+  canDelete,
+  readOnly,
+  editHref,
+  remove,
+}: EntityActionsInput): RowAction[] {
+  const actions: RowAction[] = [];
+  if (canEdit)
+    actions.push({
+      ...ENTITY_ACTIONS.edit,
+      kind: 'link',
+      label: (readOnly ? MSG_ROW_VIEW : MSG_ROW_EDIT)(noun),
+      icon: readOnly ? 'solar:eye-linear' : 'solar:pen-new-square-linear',
+      href: editHref,
+    });
+  if (canDelete)
+    actions.push({
+      ...ENTITY_ACTIONS.delete,
+      kind: 'confirm',
+      label: MSG_ROW_DELETE(noun),
+      icon: 'solar:trash-bin-trash-linear',
+      destructive: true,
+      confirm: {
+        title: MSG_ROW_DELETE(noun),
+        description: MSG_CONFIRM_DELETE(noun, name),
+        confirmLabel: MSG_ROW_DELETE_CONFIRM,
+        pendingLabel: MSG_ROW_DELETE_PENDING,
+        destructive: true,
+        run: remove,
+      },
+    });
+  return actions;
+}
 
 interface RowActionsProps {
   entity: Entity;
@@ -30,6 +88,51 @@ interface RowActionsProps {
   name: string;
   /** Other caches that hold the row. Module-level, so the memo holds. */
   afterDelete?: AfterDelete;
+  /** From the column: the buttons it has room for. */
+  slots: number;
+}
+
+/**
+ * The flags of a row this client just created, as the server would answer
+ * them: the caller made it, so an `own` grant reaches it, and the server let
+ * them give it no grant they lack.
+ */
+export const createdRowActions = (
+  can: (action: 'edit' | 'delete') => boolean
+): RowFlags => ({ canEdit: can('edit'), canDelete: can('delete') });
+
+interface Offered {
+  canEdit: boolean;
+  canDelete: boolean;
+  /** The edit link opens the record read only. */
+  readOnly: boolean;
+}
+
+/**
+ * What a row offers. Every row but two takes the server's per-row answer, and a
+ * row without one (written by this client before a refetch) offers nothing:
+ * falling back to the page's grant would offer what the server refuses. The
+ * caller's own account links to its own page, and their own role opens read
+ * only to a holder of the edit grant; neither is ever deleted here.
+ */
+function offeredActions({
+  row,
+  ownAccount,
+  ownRole,
+  editsPage,
+}: {
+  row: Partial<RowFlags>;
+  ownAccount: boolean;
+  ownRole: boolean;
+  editsPage: boolean;
+}): Offered {
+  if (ownAccount) return { canEdit: true, canDelete: false, readOnly: false };
+  if (ownRole) return { canEdit: editsPage, canDelete: false, readOnly: true };
+  return {
+    canEdit: row.canEdit === true,
+    canDelete: row.canDelete === true,
+    readOnly: false,
+  };
 }
 
 interface RowActionsOptions {
@@ -53,98 +156,63 @@ interface RowActionsOptions {
  * each shown to a user who holds the grant. `getName` and `afterDelete` are
  * module-level, like the columns themselves.
  */
-export function rowActionsColumn<TRow extends { id: EntityID }>(
+export function rowActionsColumn<
+  TRow extends { id: EntityID } & Partial<RowFlags>,
+>(
   entity: Entity,
   getName: (row: TRow) => string,
   {
     afterDelete,
     ownAccountHref,
     ownRole,
-  }: RowActionsOptions & Pick<RowActionsProps, 'afterDelete'> = {}
+    deletable,
+  }: RowActionsOptions &
+    Pick<RowActionsProps, 'afterDelete'> & {
+      /**
+       * What a delete needs from the row besides the caller's grants, which the
+       * server refuses otherwise. Module-level, like `getName`.
+       */
+      deletable?: (row: TRow) => boolean;
+    } = {}
 ): ColumnDef<DataTableFeatures, TRow> {
-  return actionsColumn<TRow>((row) => (
-    <RowActions
-      entity={entity}
-      id={row.id}
-      name={getName(row)}
-      afterDelete={afterDelete}
-      ownAccountHref={ownAccountHref}
-      ownRole={ownRole}
-    />
-  ));
+  return rowActionBarColumn<TRow>(
+    Object.values(ENTITY_ACTIONS),
+    (row, slots) => (
+      <RowActions
+        entity={entity}
+        id={row.id}
+        name={getName(row)}
+        afterDelete={afterDelete}
+        slots={slots}
+        ownAccountHref={ownAccountHref}
+        ownRole={ownRole}
+        rowCanEdit={row.canEdit === true}
+        rowCanDelete={row.canDelete === true && (deletable?.(row) ?? true)}
+      />
+    )
+  );
 }
 
-const RowActions = memo(
+interface EntityActionsProps extends RowActionsProps {
+  canEdit: boolean;
+  canDelete: boolean;
+  readOnly: boolean;
+  editHref: string;
+}
+
+const EntityActions = memo(
   ({
     entity,
     id,
-    ownAccountHref,
-    ownRole = false,
-    ...deleteProps
-  }: RowActionsProps & RowActionsOptions) => {
-    const { userId, roleId, can } = useResourceAccess(entity.resource);
-    const isOwnAccount = ownAccountHref !== undefined && id === userId;
-    const isOwnRole = ownRole && id === roleId;
-    const canEdit = can('edit') || isOwnAccount;
-    const canDelete = can('delete') && !isOwnAccount && !isOwnRole;
-    if (!canEdit && !canDelete) return null;
-
-    return (
-      <div className='flex items-center justify-end gap-1 text-muted-foreground'>
-        {canEdit &&
-          (isOwnAccount ? (
-            <OwnAccountAction noun={entity.noun} toAccount={ownAccountHref} />
-          ) : (
-            <EditAction
-              href={entity.editRoute(id)}
-              noun={entity.noun}
-              readOnly={isOwnRole}
-            />
-          ))}
-        {canDelete && <DeleteAction entity={entity} id={id} {...deleteProps} />}
-      </div>
-    );
-  }
-);
-
-RowActions.displayName = 'RowActions';
-
-interface EditActionProps {
-  href: string;
-  noun: string;
-  readOnly?: boolean;
-}
-
-const EditAction = memo(({ href, noun, readOnly = false }: EditActionProps) => (
-  <LabelTooltip label={`${readOnly ? 'عرض' : 'تعديل'} ${noun}`}>
-    <Link href={href} variant='defaultGhost' size='icon'>
-      <Icon
-        icon={readOnly ? 'solar:eye-linear' : 'solar:pen-new-square-linear'}
-        className='size-4'
-      />
-    </Link>
-  </LabelTooltip>
-));
-
-EditAction.displayName = 'EditAction';
-
-interface OwnAccountActionProps {
-  noun: string;
-  toAccount: (from: string) => string;
-}
-
-/** The one row that reads the list's URL, so no other row renders when it changes. */
-const OwnAccountAction = memo(({ noun, toAccount }: OwnAccountActionProps) => {
-  const { asPath } = useRouter();
-  return <EditAction href={toAccount(asPath)} noun={noun} />;
-});
-
-OwnAccountAction.displayName = 'OwnAccountAction';
-
-const DeleteAction = memo(
-  ({ entity, id, name, afterDelete }: RowActionsProps) => {
+    name,
+    afterDelete,
+    slots,
+    canEdit,
+    canDelete,
+    readOnly,
+    editHref,
+  }: EntityActionsProps) => {
     const queryClient = useQueryClient();
-
     const remove = useCallback(() => {
       // `afterDelete` may read the row, so it runs before the row leaves.
       const write = () => {
@@ -158,21 +226,81 @@ const DeleteAction = memo(
       );
     }, [entity, id, queryClient, afterDelete]);
 
-    return (
-      <ConfirmAction
-        trigger={
-          <Button variant='destructiveGhost' size='icon'>
-            <Icon icon='solar:trash-bin-trash-linear' className='size-4' />
-          </Button>
-        }
-        triggerLabel={`حذف ${entity.noun}`}
-        message={MSG_CONFIRM_DELETE(entity.noun, name)}
-        confirmLabel='حذف'
-        pendingLabel='جاري الحذف...'
-        run={remove}
+    const actions = useMemo(
+      () =>
+        entityRowActions({
+          noun: entity.noun,
+          name,
+          canEdit,
+          canDelete,
+          readOnly,
+          editHref,
+          remove,
+        }),
+      [entity.noun, name, canEdit, canDelete, readOnly, editHref, remove]
+    );
+    return <RowActionBar actions={actions} slots={slots} />;
+  }
+);
+
+EntityActions.displayName = 'EntityActions';
+
+interface OwnAccountActionsProps extends Omit<EntityActionsProps, 'editHref'> {
+  toAccount: (from: string) => string;
+}
+
+/** The one row that reads the list's URL, so no other row renders when it changes. */
+const OwnAccountActions = memo(
+  ({ toAccount, ...props }: OwnAccountActionsProps) => {
+    const { asPath } = useRouter();
+    return <EntityActions {...props} editHref={toAccount(asPath)} />;
+  }
+);
+
+OwnAccountActions.displayName = 'OwnAccountActions';
+
+interface RowActionsPropsWithRow extends RowActionsProps, RowActionsOptions {
+  rowCanEdit: boolean;
+  rowCanDelete: boolean;
+}
+
+const RowActions = memo(
+  ({
+    ownAccountHref,
+    ownRole = false,
+    rowCanEdit,
+    rowCanDelete,
+    ...props
+  }: RowActionsPropsWithRow) => {
+    const { entity, id } = props;
+    const { userId, roleId, can } = useResourceAccess(entity.resource);
+    const isOwnAccount = ownAccountHref !== undefined && id === userId;
+    const { canEdit, canDelete, readOnly } = offeredActions({
+      row: { canEdit: rowCanEdit, canDelete: rowCanDelete },
+      ownAccount: isOwnAccount,
+      ownRole: ownRole && id === roleId,
+      editsPage: can('edit'),
+    });
+    if (!canEdit && !canDelete) return null;
+
+    return isOwnAccount ? (
+      <OwnAccountActions
+        {...props}
+        toAccount={ownAccountHref}
+        canEdit={canEdit}
+        canDelete={canDelete}
+        readOnly={readOnly}
+      />
+    ) : (
+      <EntityActions
+        {...props}
+        canEdit={canEdit}
+        canDelete={canDelete}
+        readOnly={readOnly}
+        editHref={entity.editRoute(id)}
       />
     );
   }
 );
 
-DeleteAction.displayName = 'DeleteAction';
+RowActions.displayName = 'RowActions';

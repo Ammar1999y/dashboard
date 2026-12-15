@@ -6,9 +6,10 @@
 # eslint ignore pattern is reported as a warning when passed by name, and
 # `--max-warnings 0` would turn that warning into a blocked commit.
 
-# The pre-commit hook script is patched by `scripts/install-git-hooks.mjs`
-# (see its header); an automatic reinstall would drop the patch. After adding or
-# removing a hook here, run `bun run prepare`.
+# The pre-commit and pre-push hook scripts are patched by
+# `scripts/install-git-hooks.mjs` (see its header); an automatic reinstall would
+# drop the patches. After adding or removing a hook here, or changing a patch,
+# run `bun run prepare`.
 no_auto_install: true
 
 pre-commit:
@@ -74,12 +75,17 @@ pre-commit:
     - name: secrets
       run: mise exec -- gitleaks git --staged --redact --verbose --no-banner
 
-# Three stages, not one parallel group.
+# `verify`: every check, in stages. The pre-push hook runs it through
+# `scripts/push-scope.mjs`, which leaves out what the push cannot affect.
+#
+# Stages, not one parallel group, and piped end to end:
 #
 # - `tests/unit/lint-security-gate.test.ts` writes a deliberately rule-violating
 #   probe into the back-end tree while it runs, and every gate reads the whole
 #   tree, so running them concurrently fails naming a file that no longer exists
 #   by the time the developer looks — the classic reason a gate gets disabled.
+#   `doc-references` reads the back-end sources too, so it runs before the
+#   test stage, not beside it.
 # - Memory, measured alone: front-end ESLint peaks at 2.6 GB, back-end ESLint at
 #   2.1 GB, each semgrep scan at 0.5 GB. All of it at once swapped an 8 GB
 #   machine for 7-15 minutes; the two lints side by side take 190 s.
@@ -87,164 +93,157 @@ pre-commit:
 # `piped`: a failed stage stops the next; the jobs inside a stage still run in
 # parallel.
 #
-# The slow jobs are skipped when no pushed file is in their scope. Each one
-# leaves out the OTHER app, so a change to the lockfile, a root config or
-# `packages/shared` still runs both sides. No pre-push job takes a `root:`:
-# lefthook narrows the pushed files to it, and skipped `apps/back-end` typecheck
-# on a push touching only `packages/shared`.
+# The tags are what `push-scope.mjs` may leave out: `checks` for a push of
+# prose alone, `front-end` or `back-end` for the slow jobs of the app a push
+# does not touch. No job here takes a `root:` or a file filter: `verify` is
+# not a git hook, so lefthook has no pushed files to filter with.
 #
-# Lefthook 2.2.2 builds the pushed files from `git diff HEAD @{push}`, else from
-# the remote default branch's merge-base, else every file, and drops each path
-# that no longer exists; a `files:` command does not replace that list. So a
-# push that only DELETES files runs no job, and a deletion pushed beside a
-# change elsewhere skips the deleted file's jobs. After deleting files, run
-# `bun run verify` (in apps/back-end) before pushing: a hook lefthook does not
-# know filters nothing, so it runs every job.
+# The hook passes git's ref lines to `push-scope` and runs it with `--force`
+# (`scripts/install-git-hooks.mjs` patches it to): without `--force`, lefthook
+# drops every pre-push job when its own list of pushed paths is empty, as for a
+# push that only deletes files.
 pre-push:
-  piped: true
-  jobs: &full_verify
-    - name: gates
-      group:
-        parallel: true
-        jobs:
-          - name: front-end typecheck
-            run: cd apps/front-end && bun run typecheck
-          - name: front-end lint
-            exclude: &front_end_scope
-              - 'apps/back-end/**'
-              - 'docs/**'
-              - 'design-prototypes/**'
-              - '.claude/**'
-            run: cd apps/front-end && bun scripts/lint.mjs .
-          - name: front-end format
-            run: cd apps/front-end && bun run format:check
-          - name: front-end icons
-            run: cd apps/front-end && bun scripts/build-icons.ts --check
-            fail_text:
-              'lib/icons-bundle.generated.ts does not match the icon names in
-              the source (run `bun scripts/build-icons.ts` inside apps/front-end)'
-          - name: back-end typecheck
-            run: cd apps/back-end && bun run typecheck
-          - name: back-end lint
-            exclude: &back_end_scope
-              - 'apps/front-end/**'
-              - 'docs/**'
-              - 'design-prototypes/**'
-              - '.claude/**'
-            run: cd apps/back-end && bunx eslint . --max-warnings 0
-          - name: back-end format
-            run: cd apps/back-end && bun run format:check
-          - name: shared typecheck
-            run: cd packages/shared && bun run typecheck
-          - name: shared lint
-            run: cd packages/shared && bunx eslint . --max-warnings 0
-          - name: shared format
-            run: cd packages/shared && bun run format:check
-          - name: root lint
-            run: bun run lint:root
-          - name: root format
-            run: bun run format:check:root
-          - name: audit
-            run: cd apps/back-end && bun run audit
-            fail_text:
-              'a vulnerable dependency, or the advisories registry is down (the
-              script retries a 5xx three times before giving up)'
-          # The half of the Bun-only guard that a skipped `preinstall` cannot
-          # hide: `--ignore-scripts` silences the hook silently, so a foreign
-          # lockfile can reach the tree with no install-time complaint at all.
-          - name: runtime
-            run: bun scripts/require-bun.mjs
-            fail_text:
-              'wrong package manager, an outdated Bun, a foreign lockfile, or a
-              workspace whose packageManager pin disagrees with the root'
-          - name: unused-files
-            run: cd apps/back-end && bun run find:unused-files
-            fail_text: 'an unreachable file, or a knip finding'
-          - name: schema-drift
-            run: cd apps/back-end && bun run check:schema-drift
-            fail_text:
-              'db/schema.ts has changes db/drizzle/ does not carry (run `bun run
-              db:generate` inside apps/back-end)'
-          - name: migration-lint
-            run: cd apps/back-end && bun run lint:migrations
-            fail_text:
-              'a new migration would break the release still serving, or tools
-              not installed (mise install)'
-          - name: doc-references
-            run: cd apps/back-end && bun run check:doc-refs
-            fail_text:
-              'a document or comment cites a path that no longer exists, or a
-              line past the end of its file (cite where it went, or list a
-              deliberate citation in ABSENT_ON_PURPOSE)'
-          # Ten seconds in a parallel group, and the alternative is learning of a
-          # contract change from CI after the push.
-          - name: openapi-drift
-            run: cd apps/back-end && bun run check:openapi-drift
-            fail_text:
-              'the served OpenAPI document differs from openapi.snapshot.json
-              (run `bun run openapi:snapshot` inside apps/back-end, review it,
-              commit it)'
-          # `bun dedupe --check` reports only duplicates it could COLLAPSE, so it
-          # passes a lockfile holding several incompatible majors of one package.
-          # `dependency-parity` covers the half of that which enters through the
-          # manifests: two direct declarations of one package with two
-          # specifiers. A transitive duplicate is still only visible in the
-          # lockfile.
-          - name: collapsible-duplicates
-            run: bun dedupe --check
-            fail_text:
-              'a dependency resolves to several versions that could be collapsed
-              into one (run `bun dedupe`)'
-          - name: dependency-parity
-            run: bun scripts/check-dependency-parity.mjs
-            fail_text:
-              'a package declared with different specifiers in two manifests
-              (align them, then `bun install` at the root)'
-          - name: secrets
-            run: mise exec -- gitleaks git . --redact --verbose --no-banner
-            fail_text: 'leaked secret, or tools not installed (mise install)'
-          - name: workflows
-            run: mise exec -- actionlint
-            fail_text: 'workflow errors, or tools not installed (mise install)'
-          # actionlint checks that a workflow is valid, zizmor that it is safe:
-          # injection, credential persistence, unpinned actions, risky triggers.
-          - name: workflow security
-            run: mise exec -- zizmor --offline --no-progress .github/workflows
-            fail_text: 'workflow security findings, or tools not installed (mise install)'
-    - name: scans
-      group:
-        parallel: true
-        jobs:
-          # One scan for the three trees that share a ruleset: each run spends
-          # about 18 s loading rules whatever it scans. Semgrep still reads
-          # `apps/back-end/.semgrepignore` from here. It also scans untracked
-          # files that git does not ignore; the lint probes are ignored.
-          - name: sast
-            exclude: *back_end_scope
-            run: mise exec -- semgrep scan --config=p/typescript
-              --config=p/secrets --config=p/nodejs --error --metrics=off
-              apps/back-end packages/shared scripts
-            fail_text: 'semgrep findings, or tools not installed (mise install)'
-          - name: front-end sast
-            exclude: *front_end_scope
-            run: cd apps/front-end && mise exec -- semgrep scan
-              --config=p/typescript --config=p/secrets --config=p/react
-              --config=p/nextjs --error --metrics=off
-            fail_text: 'semgrep findings, or tools not installed (mise install)'
-          # Part of the front-end's `lint` script, which CI runs; the lint job
-          # calls ESLint alone.
-          - name: front-end css audit
-            exclude: *front_end_scope
-            run: cd apps/front-end && bun run audit:css
-    # The cheap tier only: the database tiers are `bun run test:all` by hand, or
-    # the `tests` CI job.
-    - name: test
-      exclude: *back_end_scope
-      run: cd apps/back-end && bun run test
+  jobs:
+    - name: push-scope
+      run: bun scripts/push-scope.mjs
 
 verify:
   piped: true
-  jobs: *full_verify
+  jobs:
+    - name: secrets
+      run: mise exec -- gitleaks git . --redact --verbose --no-banner
+      fail_text: 'leaked secret, or tools not installed (mise install)'
+    - name: doc-references
+      run: cd apps/back-end && bun run check:doc-refs
+      fail_text: 'a document or comment cites a path that no longer exists, or a
+        line past the end of its file (cite where it went, or list a
+        deliberate citation in ABSENT_ON_PURPOSE)'
+    - name: checks
+      tags: [checks]
+      group:
+        piped: true
+        jobs:
+          - name: gates
+            group:
+              parallel: true
+              jobs:
+                - name: front-end typecheck
+                  run: cd apps/front-end && bun run typecheck
+                - name: front-end lint
+                  tags: [front-end]
+                  run: cd apps/front-end && bun scripts/lint.mjs .
+                - name: front-end format
+                  run: cd apps/front-end && bun run format:check
+                - name: front-end icons
+                  run: cd apps/front-end && bun scripts/build-icons.ts --check
+                  fail_text:
+                    'lib/icons-bundle.generated.ts does not match the icon names in
+                    the source (run `bun scripts/build-icons.ts` inside apps/front-end)'
+                - name: back-end typecheck
+                  run: cd apps/back-end && bun run typecheck
+                - name: back-end lint
+                  tags: [back-end]
+                  run: cd apps/back-end && bunx eslint . --max-warnings 0
+                - name: back-end format
+                  run: cd apps/back-end && bun run format:check
+                - name: shared typecheck
+                  run: cd packages/shared && bun run typecheck
+                - name: shared lint
+                  run: cd packages/shared && bunx eslint . --max-warnings 0
+                - name: shared format
+                  run: cd packages/shared && bun run format:check
+                - name: root lint
+                  run: bun run lint:root
+                - name: root format
+                  run: bun run format:check:root
+                - name: audit
+                  run: cd apps/back-end && bun run audit
+                  fail_text:
+                    'a vulnerable dependency, or the advisories registry is down (the
+                    script retries a 5xx three times before giving up)'
+                # The half of the Bun-only guard that a skipped `preinstall` cannot
+                # hide: `--ignore-scripts` silences the hook silently, so a foreign
+                # lockfile can reach the tree with no install-time complaint at all.
+                - name: runtime
+                  run: bun scripts/require-bun.mjs
+                  fail_text:
+                    'wrong package manager, an outdated Bun, a foreign lockfile, or a
+                    workspace whose packageManager pin disagrees with the root'
+                - name: unused-files
+                  run: cd apps/back-end && bun run find:unused-files
+                  fail_text: 'an unreachable file, or a knip finding'
+                - name: schema-drift
+                  run: cd apps/back-end && bun run check:schema-drift
+                  fail_text:
+                    'db/schema.ts has changes db/drizzle/ does not carry (run `bun run
+                    db:generate` inside apps/back-end)'
+                - name: migration-lint
+                  run: cd apps/back-end && bun run lint:migrations
+                  fail_text:
+                    'a new migration would break the release still serving, or tools
+                    not installed (mise install)'
+                # Ten seconds in a parallel group, and the alternative is learning of a
+                # contract change from CI after the push.
+                - name: openapi-drift
+                  run: cd apps/back-end && bun run check:openapi-drift
+                  fail_text:
+                    'the served OpenAPI document differs from openapi.snapshot.json
+                    (run `bun run openapi:snapshot` inside apps/back-end, review it,
+                    commit it)'
+                # `bun dedupe --check` reports only duplicates it could COLLAPSE, so it
+                # passes a lockfile holding several incompatible majors of one package.
+                # `dependency-parity` covers the half of that which enters through the
+                # manifests: two direct declarations of one package with two
+                # specifiers. A transitive duplicate is still only visible in the
+                # lockfile.
+                - name: collapsible-duplicates
+                  run: bun dedupe --check
+                  fail_text:
+                    'a dependency resolves to several versions that could be collapsed
+                    into one (run `bun dedupe`)'
+                - name: dependency-parity
+                  run: bun scripts/check-dependency-parity.mjs
+                  fail_text:
+                    'a package declared with different specifiers in two manifests
+                    (align them, then `bun install` at the root)'
+                - name: workflows
+                  run: mise exec -- actionlint
+                  fail_text: 'workflow errors, or tools not installed (mise install)'
+                # actionlint checks that a workflow is valid, zizmor that it is safe:
+                # injection, credential persistence, unpinned actions, risky triggers.
+                - name: workflow security
+                  run: mise exec -- zizmor --offline --no-progress .github/workflows
+                  fail_text: 'workflow security findings, or tools not installed (mise install)'
+          - name: scans
+            group:
+              parallel: true
+              jobs:
+                # One scan for the three trees that share a ruleset: each run spends
+                # about 18 s loading rules whatever it scans. Semgrep still reads
+                # `apps/back-end/.semgrepignore` from here. It also scans untracked
+                # files that git does not ignore; the lint probes are ignored.
+                - name: sast
+                  tags: [back-end]
+                  run: mise exec -- semgrep scan --config=p/typescript
+                    --config=p/secrets --config=p/nodejs --error --metrics=off
+                    apps/back-end packages/shared scripts
+                  fail_text: 'semgrep findings, or tools not installed (mise install)'
+                - name: front-end sast
+                  tags: [front-end]
+                  run: cd apps/front-end && mise exec -- semgrep scan
+                    --config=p/typescript --config=p/secrets --config=p/react
+                    --config=p/nextjs --error --metrics=off
+                  fail_text: 'semgrep findings, or tools not installed (mise install)'
+                # Part of the front-end's `lint` script, which CI runs; the lint job
+                # calls ESLint alone.
+                - name: front-end css audit
+                  tags: [front-end]
+                  run: cd apps/front-end && bun run audit:css
+          # The cheap tier only: the database tiers are `bun run test:all` by hand, or
+          # the `tests` CI job.
+          - name: test
+            tags: [back-end]
+            run: cd apps/back-end && bun run test
 
 fix:
   # Sequential: the pairs rewrite the same files.

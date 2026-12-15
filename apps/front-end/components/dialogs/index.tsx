@@ -1,5 +1,6 @@
 import { memo } from 'react';
 
+import RowConfirmDialog from '@/components/dash/shared/row-confirm-dialog';
 import { ThemeCustomizer } from '@/components/theme-customizer';
 
 import ImageZoomDialog from './image-zoom';
@@ -13,6 +14,7 @@ const GlobalDialogs = memo(() => {
       <ThemeCustomizer />
       <ImageZoomDialog />
       <ReauthDialog />
+      <RowConfirmDialog />
     </>
   );
 });

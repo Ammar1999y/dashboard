@@ -53,8 +53,7 @@ export async function requirePermission(
  * The caller's session, 401 without one. The session ROW is verified, not just
  * the cookie: the cookie cache outlives a deleted row by minutes, so a session
  * revoked by credential rotation could otherwise finish a mutation it started.
- * The preferences `GET` pays that query too rather than growing a cache-only
- * variant. `live` lets a handler's grant check reuse the row.
+ * Reads pay that query too rather than growing a cache-only variant. `live` lets a handler's grant check reuse the row.
  */
 export async function requireSession(ctx: Pick<HandlerRequestMeta, 'headers'>) {
   const { session, userId } = await authenticatedSession(ctx.headers);

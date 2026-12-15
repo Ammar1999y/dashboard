@@ -1,7 +1,7 @@
 import type { MediaType } from '@/components/editor/media-config';
 import type { MediaFile } from '@/lib/files/upload';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 
 import { toast } from 'sonner';
 import { MSG_UPLOAD_FAILED } from '@app/shared/messages/media';
@@ -9,7 +9,7 @@ import { MSG_SVG_CONVERTED } from '@/constants/messages';
 import { uploadFile as upload } from '@/lib/files/upload';
 import { toastError } from '@/lib/toast-error';
 
-import { mediaConfig } from '@/components/editor/media-config';
+import { MediaConfigContext } from '@/components/editor/media-config';
 
 const PROGRESS_STEP = 10;
 const PROGRESS_CEILING = 90;
@@ -23,13 +23,16 @@ interface UseUploadFileOptions {
 /**
  * One upload at a time: a new call, or unmounting, aborts the one in flight.
  * `uploadFile` never rejects — a failure is toasted here and resolves to
- * `undefined`, as does an aborted upload.
+ * `undefined`, as does an aborted upload. `preparedFile` is what is being
+ * sent, once preparation has admitted it: the one to preview.
  *
  * The progress is an estimate: `fetch` reports no upload progress.
  */
 export function useUploadFile({ onUploadComplete }: UseUploadFileOptions = {}) {
+  const mediaConfig = useContext(MediaConfigContext);
   const [uploadedFile, setUploadedFile] = useState<MediaFile>();
   const [uploadingFile, setUploadingFile] = useState<File>();
+  const [preparedFile, setPreparedFile] = useState<File>();
   const [progress, setProgress] = useState(0);
   const controllerRef = useRef<AbortController | null>(null);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -54,6 +57,7 @@ export function useUploadFile({ onUploadComplete }: UseUploadFileOptions = {}) {
       const { signal } = controller;
 
       setUploadingFile(file);
+      setPreparedFile(undefined);
       setProgress(0);
 
       const config = mediaConfig[type];
@@ -76,6 +80,9 @@ export function useUploadFile({ onUploadComplete }: UseUploadFileOptions = {}) {
           kinds: config.enabled ? config.kinds : [],
           signal,
           onConverted: (name) => toast.info(MSG_SVG_CONVERTED(name)),
+          onPrepared: (prepared) => {
+            if (controllerRef.current === controller) setPreparedFile(prepared);
+          },
         });
       } catch (error) {
         if (signal.aborted) return;
@@ -87,6 +94,7 @@ export function useUploadFile({ onUploadComplete }: UseUploadFileOptions = {}) {
         if (controllerRef.current === controller) {
           controllerRef.current = null;
           setUploadingFile(undefined);
+          setPreparedFile(undefined);
           resetTimerRef.current = setTimeout(
             () => setProgress(0),
             PROGRESS_RESET_MS
@@ -99,11 +107,12 @@ export function useUploadFile({ onUploadComplete }: UseUploadFileOptions = {}) {
       onUploadComplete?.(uploaded);
       return uploaded;
     },
-    [onUploadComplete]
+    [mediaConfig, onUploadComplete]
   );
 
   return {
     isUploading: uploadingFile !== undefined,
+    preparedFile,
     progress,
     uploadedFile,
     uploadFile,

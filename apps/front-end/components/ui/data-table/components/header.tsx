@@ -35,7 +35,7 @@ const HeaderRowInner = <TData extends RowData>({
         role='row'
         aria-rowindex={rowIndex}
         data-slot='table-row'
-        className='flex min-h-10 w-fit'
+        className='flex min-h-10'
       >
         {headers.map((header) => {
           const pin = pins[header.column.id];

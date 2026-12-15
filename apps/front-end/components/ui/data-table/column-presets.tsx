@@ -8,6 +8,8 @@ import { tableFormatDate } from '@/utils/format';
 
 import { Badge } from '@/components/ui/badge';
 
+import { actionsColumnWidth } from './utils/actions-width';
+
 // The shapes every table repeats. Each returns a plain `ColumnDef`, so a
 // table can still spell out any column by hand next to these.
 
@@ -113,20 +115,25 @@ const renderActionsHeader = () => (
 
 /**
  * The row-actions column. Its id is what the table pins to the end by
- * default; it can be neither hidden, sorted nor filtered.
+ * default; it can be neither hidden, sorted nor filtered. `buttons` is the
+ * most icon buttons `render` shows for one row (in `ACTIONS_GROUP_CLASS`):
+ * the column is as wide as they need, and no narrower. It never grows: spare
+ * room in the table goes to the other columns.
  */
 export function actionsColumn<TData extends RowData>(
-  render: (row: TData) => ReactNode
+  render: (row: TData) => ReactNode,
+  buttons: number
 ): ColumnDef<DataTableFeatures, TData> {
+  const width = actionsColumnWidth(buttons);
   return {
     id: ACTIONS_COLUMN,
     header: renderActionsHeader,
-    meta: { label: 'الإجراءات' },
+    meta: { label: 'الإجراءات', grow: false },
     enableHiding: false,
     enableSorting: false,
     enableColumnFilter: false,
     cell: ({ row }) => render(row.original),
-    size: 90,
-    minSize: 90,
+    size: width,
+    minSize: width,
   };
 }

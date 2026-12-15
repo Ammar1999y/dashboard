@@ -18,7 +18,9 @@ import { MSG_INVALID_FILTER } from '@app/shared/messages/data-table';
 import { CUSTOM_ROLE_VALUE } from '@app/shared/permissions/constants';
 import { toPermissionRows } from '@app/shared/permissions/matrix';
 import {
+  actorCoversRows,
   resolveActionScope,
+  rowActions,
   validatePermissionScope,
 } from '@app/shared/permissions/scope';
 import { validID } from '@app/shared/utils';
@@ -39,6 +41,7 @@ import {
   publicRoleFields,
   validateAssignableRole,
 } from '@/lib/permissions/roles';
+import { roleMatrices, writesOn } from '@/lib/permissions/row-actions';
 import { validateRolePermissionScope } from '@/lib/permissions/scope';
 import { lockActor } from '@/lib/users/lock-order';
 
@@ -56,7 +59,7 @@ export const listUsersBinding = bind(listUsers, {
     parameters: dataTableParameters(USERS_FILTER_COLUMNS),
   },
   handler: async ({ query, actor }) => {
-    const { userId, scope } = actor;
+    const { userId, scope, permissions } = actor;
 
     const { where, orderBy, limit, offset, paginationMeta } =
       parseDataTableParams(users, {
@@ -82,6 +85,7 @@ export const listUsersBinding = bind(listUsers, {
           isActive: users.isActive,
           // The inner join's own column, which cannot be null.
           roleId: roles.id,
+          createdBy: users.createdBy,
           createdAt: users.createdAt,
           updatedAt: users.updatedAt,
           role: {
@@ -103,11 +107,25 @@ export const listUsersBinding = bind(listUsers, {
         .where(baseFilter),
     ]);
 
+    // By the raw role id: a custom role's is masked below, and two custom
+    // roles are two matrices.
+    const matrices = writesOn(permissions, 'users')
+      ? await roleMatrices(dashboardUsers.map(({ roleId }) => roleId))
+      : new Map<string, never>();
+
     return {
       message: MSG_FETCHED,
-      data: dashboardUsers.map(({ role, ...user }) => ({
+      data: dashboardUsers.map(({ role, createdBy, ...user }) => ({
         ...user,
         ...publicRoleFields(user.roleId, role),
+        ...rowActions(permissions, userId, 'users', {
+          createdBy,
+          covered: actorCoversRows(
+            permissions,
+            matrices.get(user.roleId) ?? []
+          ),
+          self: user.id === userId,
+        }),
         createdAt: user.createdAt.toISOString(),
         updatedAt: user.updatedAt.toISOString(),
       })),

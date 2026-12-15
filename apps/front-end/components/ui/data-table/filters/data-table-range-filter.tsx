@@ -111,7 +111,7 @@ function DataTableRangeFilterInner<TData extends RowData>({
         aria-valuemax={max}
         data-slot='range-min'
         inputMode='numeric'
-        placeholder={min.toString()}
+        placeholder={String(min)}
         min={min}
         max={max}
         className={cn(filterField, filterSegmentFirst)}
@@ -127,7 +127,7 @@ function DataTableRangeFilterInner<TData extends RowData>({
         aria-valuemax={max}
         data-slot='range-max'
         inputMode='numeric'
-        placeholder={max.toString()}
+        placeholder={String(max)}
         min={min}
         max={max}
         className={cn(filterField, filterSegmentLast)}

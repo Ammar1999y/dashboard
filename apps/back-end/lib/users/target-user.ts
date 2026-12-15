@@ -1,17 +1,12 @@
 import type { Executor, Tx } from '@/db';
 import type { RolePolicyTarget } from '@/lib/permissions/roles';
 import type { AccessScope } from '@app/shared/permissions/constants';
-import type { PermissionRows } from '@app/shared/permissions/matrix';
 import type { ActorPermissions } from '@app/shared/permissions/scope';
 import type { EntityID } from '@app/shared/types';
 
 import { eq } from 'drizzle-orm';
 
 import { roles, users } from '@/db/schema';
-
-import { CustomError } from '@app/shared/error-class';
-import { HTTP_STATUS } from '@app/shared/http-status';
-import { assertRowsWithinScope } from '@app/shared/permissions/scope';
 
 import { notFoundError } from '@/lib/http/response';
 import { isProtectedSystemRole } from '@/lib/permissions/roles';
@@ -88,20 +83,4 @@ export async function assertTargetUserReachable(
     'reachability'
   );
   return roleId;
-}
-
-/** Non-throwing reachability over the target role's rows, for data omitted rather than refused. */
-export function actorCoversTargetRole(
-  actorPermissions: ActorPermissions,
-  rows: PermissionRows
-): boolean {
-  try {
-    assertRowsWithinScope(actorPermissions, rows);
-    return true;
-  } catch (error) {
-    // Or an omission becomes a whole-request refusal.
-    if (error instanceof CustomError && error.status === HTTP_STATUS.FORBIDDEN)
-      return false;
-    throw error;
-  }
 }

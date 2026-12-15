@@ -116,11 +116,13 @@ const eslintConfig = [
       'unicorn/prefer-switch': 'off',
       'unicorn/no-top-level-assignment-in-function': 'off',
       'react-hooks/set-state-in-effect': 'off',
-      // `Array#toReversed` and `Iterator#toArray` shipped in Chrome 110 and
-      // 122. The Chrome floor in `browserslist` is 88, and SWC does not
-      // polyfill prototype methods, so either is a blank screen there.
+      // `Array#toReversed`, `Iterator#toArray`, `Response.json` and the `Set`
+      // methods shipped in Chrome 105–122. The Chrome floor in `browserslist`
+      // is 88, and SWC does not polyfill them, so each is a crash there.
       'unicorn/no-array-reverse': 'off',
       'unicorn/prefer-iterator-to-array': 'off',
+      'unicorn/prefer-response-static-json': 'off',
+      'unicorn/prefer-set-methods': 'off',
 
       // `ignoreExternal` skips cycles routed through node_modules, which this
       // repo cannot fix anyway, and keeps the traversal to app code.
@@ -283,8 +285,10 @@ const eslintConfig = [
   },
   {
     // Display formatting has one owner, which pins the locale, the calendar
-    // and Latin digits. `no-restricted-properties`, not `no-restricted-syntax`:
-    // a second block setting that rule would replace the selectors above.
+    // and Latin digits; and no method newer than the supported browsers
+    // (browserslist: Chrome 88, Safari 15) that Next does not polyfill.
+    // `no-restricted-properties`, not `no-restricted-syntax`: a second block
+    // setting that rule would replace the selectors above.
     files: ['**/*.{ts,tsx}'],
     ignores: ['utils/format.ts'],
     rules: {
@@ -299,6 +303,24 @@ const eslintConfig = [
           ...restriction,
           message:
             'Format through `@/utils/format` (formatInteger, formatDate, formatDateTime, formatLongDate, formatMonthYear, formatRelativeTime): it pins Arabic, the Gregorian calendar and Latin digits. Add a helper there when none fits.',
+        })),
+        ...[
+          { property: 'toSorted', instead: '`[...items].sort(…)`' },
+          { property: 'toReversed', instead: '`[...items].reverse()`' },
+          { property: 'toSpliced', instead: 'a copy and `splice`' },
+          {
+            object: 'Map',
+            property: 'groupBy',
+            instead: 'a loop that fills a `Map`',
+          },
+          {
+            object: 'Object',
+            property: 'groupBy',
+            instead: 'a loop that fills a `Map`',
+          },
+        ].map(({ instead, ...restriction }) => ({
+          ...restriction,
+          message: `Chrome 88 and Safari 15, which the app supports, lack it and Next does not polyfill it: use ${instead}.`,
         })),
       ],
     },

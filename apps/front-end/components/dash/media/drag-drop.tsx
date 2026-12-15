@@ -21,7 +21,7 @@ import { useHeldWhileClosed } from '@/hooks/use-held-while-closed';
 import { Icon } from '@/components/ui/icon';
 
 import { moveVerdict } from './clip';
-import { findItem, itemName, itemParent } from './items';
+import { canEditItem, findItem, itemName, itemParent } from './items';
 import { columnOf } from './marquee';
 import styles from './media.module.css';
 import { clickItem, folderName, goTo, toggleExpand } from './navigation';
@@ -121,11 +121,14 @@ export function useDragAndDrop(ctx: MediaContext) {
       if (col !== undefined && !getSelection().keys.has(key))
         clickItem(ctx.queryClient, key, col, { toggle: false, range: false });
       const keys = [...getSelection().keys];
+      const items = keys.map((one) => findItem(ctx.queryClient, one));
+      // A drag moves, so it starts only on what the user may move, as cut does.
+      if (!items.every((item) => item && canEditItem(ctx.access, item))) {
+        event.preventDefault();
+        return;
+      }
       drag.current = keys;
-      const names = keys.map((one) => {
-        const item = findItem(ctx.queryClient, one);
-        return item ? itemName(item) : '';
-      });
+      const names = items.map((item) => (item ? itemName(item) : ''));
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData(DRAG_TYPE, keys.join(','));
       event.dataTransfer.setData('text/plain', names.join('\n'));
@@ -153,6 +156,12 @@ export function useDragAndDrop(ctx: MediaContext) {
       const internal = !!drag.current && hasType(event, DRAG_TYPE);
       const external = !internal && hasType(event, 'Files');
       if (!internal && !external) return;
+      // Refused here, not left to the browser, which would open the file.
+      if (external && !ctx.access.canCreate) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'none';
+        return;
+      }
       const element = (event.target as Element).closest<HTMLElement>(
         '[data-dz]'
       );
@@ -229,7 +238,8 @@ export function useDragAndDrop(ctx: MediaContext) {
       );
       const target = targetOf(element?.dataset.dz);
       if (external) {
-        void uploadDropped(ctx, event.dataTransfer, target);
+        if (ctx.access.canCreate)
+          void uploadDropped(ctx, event.dataTransfer, target);
         end();
         return;
       }

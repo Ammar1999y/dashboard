@@ -8,8 +8,8 @@ import { SlateElement } from 'platejs/static';
 
 import {
   EQUATION_CLASS,
-  EQUATION_OPTIONS,
   equationBlockClass,
+  equationOptions,
   INLINE_EQUATION_CLASS,
   inlineEquationClass,
 } from '@/components/editor/styles';
@@ -18,7 +18,7 @@ import {
 
 // KaTeX escapes the TeX source and `trust: false` blocks its HTML commands.
 const equationHtml = (element: TEquationElement) => ({
-  __html: getEquationHtml({ element, options: EQUATION_OPTIONS }),
+  __html: getEquationHtml({ element, options: equationOptions() }),
 });
 
 export function EquationElementStatic(

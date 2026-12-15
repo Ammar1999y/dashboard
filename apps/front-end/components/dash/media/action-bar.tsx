@@ -19,13 +19,11 @@ import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Icon } from '@/components/ui/icon';
-import { formatKeys, Kbd } from '@/components/ui/kbd';
+import { formatKeys } from '@/components/ui/kbd';
 import { Slider } from '@/components/ui/slider';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { LabelTooltip } from '@/components/ui/tooltip';
@@ -33,9 +31,10 @@ import { LabelTooltip } from '@/components/ui/tooltip';
 import { command, useCommandState } from './commands';
 import { useMedia } from './context';
 import { FilterButton } from './filter-panel';
-import { SortChoices } from './item-menu';
+import { MenuGroups, SortChoices } from './item-menu';
 import { useItems } from './items';
 import styles from './media.module.css';
+import { moreEntries } from './menu-entries';
 import { folderName, setView } from './navigation';
 import { pasteTarget, pasteVerdict } from './operations';
 import { TILE_SIZE_RANGE, useBrowser, VIEWS } from './store';
@@ -86,66 +85,25 @@ const BarButton = memo(
 
 BarButton.displayName = 'BarButton';
 
-const MoreMenu = memo(({ state }: { state: CommandState }) => {
-  const items = ['uploadfolder', 'selectall', 'refresh', null, 'shortcuts'];
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant='ghost'
-          size='none'
-          aria-label='المزيد'
-          className='size-6 text-muted-foreground'
-        >
-          <Icon icon='lucide:ellipsis' className='size-4' />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align='start' className='min-w-56'>
-        {items.map((id, index) =>
-          id === null ? (
-            <DropdownMenuSeparator key={index} />
-          ) : (
-            <MoreItem
-              key={id}
-              id={id}
-              state={state}
-              disabled={!command(id).enabled(state)}
-            />
-          )
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-});
+const MoreMenu = memo(({ state }: { state: CommandState }) => (
+  <DropdownMenu>
+    <DropdownMenuTrigger asChild>
+      <Button
+        variant='ghost'
+        size='none'
+        aria-label='المزيد'
+        className='size-6 text-muted-foreground'
+      >
+        <Icon icon='lucide:ellipsis' className='size-4' />
+      </Button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align='start' className='min-w-56'>
+      <MenuGroups entries={moreEntries} state={state} />
+    </DropdownMenuContent>
+  </DropdownMenu>
+));
 
 MoreMenu.displayName = 'MoreMenu';
-
-const MoreItem = memo(
-  ({
-    id,
-    state,
-    disabled,
-  }: {
-    id: string;
-    state: CommandState;
-    disabled: boolean;
-  }) => {
-    const ctx = useMedia();
-    const cmd = command(id);
-    const run = useCallback(() => cmd.run(ctx, state), [cmd, ctx, state]);
-    return (
-      <DropdownMenuItem disabled={disabled} onSelect={run}>
-        <Icon icon={cmd.icon} />
-        <span className='min-w-0 flex-1'>{cmd.label}</span>
-        {cmd.kbd && (
-          <Kbd keys={cmd.kbd} className='border-0 bg-transparent px-0' />
-        )}
-      </DropdownMenuItem>
-    );
-  }
-);
-
-MoreItem.displayName = 'MoreItem';
 
 const Lead = memo(({ state }: { state: CommandState }) => (
   <div className='flex shrink-0 items-center gap-1.5'>
@@ -221,13 +179,15 @@ ClearSelection.displayName = 'ClearSelection';
 
 const Separator = () => <span className='h-4 w-px bg-border' />;
 
+const BULK_COMMANDS = ['cut', 'download', 'delete'];
+
 const Bulk = memo(({ state }: { state: CommandState }) => (
   <div
     role='group'
     aria-label='المحدد'
     className='flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border border-primary/35 bg-primary/15 pe-2 ps-1'
   >
-    {state.clip && (
+    {state.clip && state.access.canEdit && (
       <>
         <PasteButton
           text={`لصق (${state.clip.entries.length})`}
@@ -240,7 +200,7 @@ const Bulk = memo(({ state }: { state: CommandState }) => (
     <span className='whitespace-nowrap px-1 font-medium text-primary'>
       {MSG_ITEMS_SELECTED(state.items.length)}
     </span>
-    <Separator />
+    {BULK_COMMANDS.some((id) => command(id).enabled(state)) && <Separator />}
     <BarButton
       id='cut'
       state={state}
@@ -343,7 +303,7 @@ const Tray = memo(({ state }: { state: CommandState }) => {
           MSG_CUT_FROM(count, clip.sourceName ?? MSG_CUT_SEVERAL_PLACES)
         )}
       </span>
-      <PasteButton text='لصق هنا' state={state} />
+      {state.access.canEdit && <PasteButton text='لصق هنا' state={state} />}
       <BarButton id='newfolder' state={state} />
       <CancelCut state={state} />
     </div>

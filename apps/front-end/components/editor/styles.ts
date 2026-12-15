@@ -236,17 +236,26 @@ export type TocDepth = 1 | 2 | 3 | 4 | 5 | 6;
 export const tocDepth = (depth: number): TocDepth =>
   Math.min(Math.max(Math.trunc(depth), 1), 6) as TocDepth;
 
-export const EQUATION_OPTIONS = {
+const EQUATION_OPTIONS = {
   displayMode: true,
   errorColor: '#cc0000',
   fleqn: false,
   leqno: false,
-  macros: { '\\f': '#1f(#2)' },
   output: 'htmlAndMathml',
   strict: 'warn',
   throwOnError: false,
   trust: false,
 } as const;
+
+/**
+ * KaTeX writes an equation's `\gdef` into the `macros` it is handed, so every
+ * render takes a new object: a shared one lets one equation redefine the
+ * commands of every equation rendered after it.
+ */
+export const equationOptions = () => ({
+  ...EQUATION_OPTIONS,
+  macros: { '\\f': '#1f(#2)' },
+});
 export const EQUATION_CLASS = 'my-1';
 export const equationBlockClass = (empty: boolean) =>
   cn(

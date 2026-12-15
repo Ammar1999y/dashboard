@@ -14,10 +14,10 @@ import { askDialog } from './dialogs';
 /** A yes or no; closing it any other way is a no. */
 export const AskDialog = memo(() => {
   const request = askDialog.usePayload();
+  // The reply first: closing answers no (`onLeave`), and only the first answer counts.
   const answer = useCallback((confirmed: boolean) => {
-    const current = askDialog.getPayload();
+    askDialog.getPayload()?.answer(confirmed);
     askDialog.close();
-    current?.answer(confirmed);
   }, []);
   const yes = useCallback(() => answer(true), [answer]);
   const no = useCallback(() => answer(false), [answer]);

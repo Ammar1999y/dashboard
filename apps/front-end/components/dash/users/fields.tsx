@@ -1,3 +1,5 @@
+import type { ComboboxOption } from '@/components/form/form-combobox';
+
 import { memo } from 'react';
 
 import { useWatch } from 'react-hook-form';
@@ -5,9 +7,8 @@ import { PHONE_ENABLED, PHONE_REQUIRED } from '@app/shared/config';
 import { CUSTOM_ROLE_VALUE } from '@app/shared/permissions/constants';
 
 import FormInput from '@/components/form/form-input';
-import FormPassword from '@/components/form/form-password';
+import FormNewPassword from '@/components/form/form-new-password';
 import FormSwitch from '@/components/form/form-switch';
-import PasswordStrength from '@/components/form/password-strength';
 
 import { PermissionMatrix } from '../permission-matrix';
 import { RoleCombobox } from './role-combobox';
@@ -19,13 +20,15 @@ interface UserFieldsProps {
    * when it has no number to prove.
    */
   verification?: { email: boolean; phone: boolean | null };
+  /** The edited user's role, as `RoleCombobox` takes it. */
+  currentRole?: ComboboxOption;
 }
 
 const verifiedTip = (verified: boolean) =>
   verified ? 'متحقق منه' : 'غير متحقق منه';
 
 export const UserFields = memo(
-  ({ isEdit = false, verification }: UserFieldsProps) => (
+  ({ isEdit = false, verification, currentRole }: UserFieldsProps) => (
     <div className='formContentPadding space-y-10'>
       <div className='grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3'>
         <FormInput name='name' label='الاسم' autoFocus required />
@@ -36,15 +39,11 @@ export const UserFields = memo(
           required
           tip={verification && verifiedTip(verification.email)}
         />
-        <div>
-          <FormPassword
-            name='password'
-            label={isEdit ? 'تغيير كلمة المرور' : 'كلمة المرور'}
-            autoComplete='new-password'
-            required={!isEdit}
-          />
-          <PasswordStrength />
-        </div>
+        <FormNewPassword
+          name='password'
+          label={isEdit ? 'تغيير كلمة المرور' : 'كلمة المرور'}
+          required={!isEdit}
+        />
         {PHONE_ENABLED && (
           <FormInput
             name='phoneNumber'
@@ -60,7 +59,7 @@ export const UserFields = memo(
             }
           />
         )}
-        <RoleCombobox />
+        <RoleCombobox current={currentRole} />
         <FormSwitch
           name='isActive'
           label='الحالة'

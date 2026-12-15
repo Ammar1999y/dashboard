@@ -12,12 +12,16 @@ import { StoreDialog } from '@/components/dialogs/store-dialog';
 import Menu from '@/components/icons/menu';
 
 import Logo from './logo';
-import { dashboardNav } from './nav-data';
+import { useDashboardNav } from './use-dashboard-nav';
 
 const mobileMenuDialog = createDialog({
   urlId: DIALOG_URL_IDS.mobileMenu,
   restoreFromUrl: true,
 });
+
+// Its own component, so the grants it reads re-render the list, not the dialog.
+const MobileNav = memo(() => <NavVertical data={useDashboardNav()} />);
+MobileNav.displayName = 'MobileNav';
 
 export const MobileMenu = memo(() => (
   <>
@@ -43,7 +47,7 @@ export const MobileMenu = memo(() => (
         </div>
       </div>
       <ScrollArea className='h-full'>
-        <NavVertical data={dashboardNav} />
+        <MobileNav />
       </ScrollArea>
     </StoreDialog>
   </>

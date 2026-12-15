@@ -113,7 +113,33 @@ function katexVersion(resolve: NodeJS.RequireResolve) {
   return version;
 }
 
+/**
+ * @platejs/math pins this katex exactly, inside GHSA-238p-pmpm-9mq7, so the root
+ * package.json overrides it with a fixed release. A new pin means the override
+ * may now hold Plate back: drop it, or move this constant, deliberately.
+ */
+const KATEX_PINNED_BY_PLATE = '0.16.22';
+
+function assertKatexOverrideCurrent() {
+  const manifest: unknown = require('@platejs/math/package.json');
+  const pin =
+    typeof manifest === 'object' &&
+    manifest !== null &&
+    'dependencies' in manifest &&
+    typeof manifest.dependencies === 'object' &&
+    manifest.dependencies !== null &&
+    'katex' in manifest.dependencies
+      ? manifest.dependencies.katex
+      : undefined;
+  if (pin !== KATEX_PINNED_BY_PLATE) {
+    throw new Error(
+      `[editor-css] @platejs/math now asks for katex ${String(pin)}, not ${KATEX_PINNED_BY_PLATE}: review the "katex" override in the root package.json`
+    );
+  }
+}
+
 function buildKatexCss() {
+  assertKatexOverrideCurrent();
   // KaTeX's CSS only fits markup from the same version, and @platejs/math
   // renders the markup with the katex it depends on, not the app's.
   const version = katexVersion(require.resolve);
@@ -128,6 +154,12 @@ function buildKatexCss() {
   const css = readFileSync(require.resolve('katex/dist/katex.min.css'), 'utf8');
   const fonts = `https://cdn.jsdelivr.net/npm/katex@${version}/dist/fonts/`;
   const result = css.replaceAll('url(fonts/', `url(${fonts}`);
+  // A spelling the rewrite misses would leave the export's fonts unresolvable.
+  if (!result.includes(fonts) || /url\(\s*['"]?(?:\.\/)?fonts\//.test(result)) {
+    throw new Error(
+      '[editor-css] katex.min.css names its fonts in a way the rewrite does not cover'
+    );
+  }
   return write(KATEX_CSS_URL, checked(KATEX_CSS_URL, result));
 }
 

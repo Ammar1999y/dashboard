@@ -38,6 +38,7 @@ export const MSG_ENCODE_FAILED = 'تعذر تجهيز البيانات للإر�
 export const MSG_SAVED_NOT_SHOWN =
   'تم الحفظ، لكن تعذر تحديث العرض. أعد تحميل الصفحة';
 export const MSG_NO_RESULTS = 'لا توجد نتائج';
+export const MSG_NO_ASSIGNABLE_ROLES = 'لا توجد صلاحية يمكنك إسنادها';
 export const MSG_FIND_FIELD = 'ابحث عن حقل...';
 export const MSG_NO_FIELDS = 'لا توجد حقول.';
 export const MSG_EDIT_FILTERS = 'عدّل التصفيات لتحسين النتائج.';
@@ -108,17 +109,28 @@ export const MSG_REAUTH_PROVEN_RESUBMIT =
   'تم تأكيد هويتك، لكن رمز التحقق من أنك لست روبوتاً استُهلك. أرسل النموذج مرة أخرى لإتمام العملية.';
 export const MSG_CONFIRM_DELETE = (noun: string, name: string) =>
   `سوف يتم حذف ${noun} «${isolate(name)}». هذا الإجراء لا يمكن التراجع عنه.`;
+export const MSG_CANCEL = 'إلغاء';
+export const MSG_ROW_MORE = 'المزيد';
+export const MSG_ROW_EDIT = (noun: string) => `تعديل ${noun}`;
+export const MSG_ROW_VIEW = (noun: string) => `عرض ${noun}`;
+export const MSG_ROW_DELETE = (noun: string) => `حذف ${noun}`;
+export const MSG_ROW_DELETE_CONFIRM = 'حذف';
+export const MSG_ROW_DELETE_PENDING = 'جاري الحذف...';
 export const MSG_POPUP_BLOCKED =
   'منع المتصفح فتح نافذة جديدة، اسمح بالنوافذ المنبثقة لهذا الموقع ثم أعد المحاولة';
 export const MSG_FONT_LOAD_FAILED =
   'تعذر تحميل الخط، تحقق من الاتصال أو اختر خطاً آخر';
 
 export const MSG_PROCESSING_FAILED = 'فشلت معالجة الملف';
+/** A read-only upload field that holds nothing. */
+export const MSG_NO_FILES_ATTACHED = 'لا توجد ملفات مرفقة';
 /** For a refusal that does not name the file: one pick can hold several. */
 export const MSG_FOR_FILE = (name: string, message: string) =>
   `${isolate(name)}: ${message}`;
 export const MSG_IMAGE_UNSUPPORTED = (name: string) =>
   `تعذّرت معالجة الصورة "${isolate(name)}"، قد تكون صيغتها غير مدعومة. حوّلها إلى PNG أو JPG أو WebP`;
+export const MSG_TIFF_UNREADABLE = (name: string) =>
+  `تعذّرت قراءة صورة TIFF "${isolate(name)}"، قد تكون تالفة أو مضغوطة بطريقة غير مدعومة. افتحها في برنامج صور واحفظها بصيغة JPG أو PNG ثم ارفعها`;
 export const MSG_SVG_CONVERTED = (name: string) =>
   `حُوِّل ملف SVG "${isolate(name)}" إلى صورة لأنه يستخدم تنسيقات لا تُحفظ كـ SVG`;
 export const MSG_SVG_CONVERSION_FAILED = (name: string) =>
@@ -146,6 +158,9 @@ export const MSG_TOO_MANY_FILES = (maxFiles: number) =>
   `يمكنك رفع ${countOf(maxFiles, FILES)} فقط`;
 
 export const MSG_PASSWORD_MUST_CONTAIN = 'يجب أن تحتوي على:';
+export const MSG_PASSWORD_RULES_LABEL = 'شروط كلمة المرور';
+export const MSG_PASSWORD_RULE_MET = ' - متحقق';
+export const MSG_PASSWORD_RULE_UNMET = ' - غير متحقق';
 export const MSG_PASSWORD_REQUIREMENTS = {
   length: `يجب أن تكون بين ${PASSWORD_MIN} و${countOf(PASSWORD_MAX, CHARACTERS)}`,
   digit: 'يجب أن تحتوي على رقم واحد على الأقل',
@@ -595,6 +610,19 @@ export const MSG_PERM_VIEW_RAISED = (
 export const MSG_PERM_REVOKED = (option: string) => `أُلغي «${option}»`;
 export const MSG_PERM_LOWERED_TO = (from: string, to: string) =>
   `خُفِّض «${from}» إلى «${to}»`;
+/** An option on another page, as the matrix names it: «عرض الكل» في «الصلاحيات». */
+export const MSG_PERM_ELSEWHERE = (option: string, page: string) =>
+  `«${option}» في «${page}»`;
+export const MSG_PERM_REQUIRES_ELSEWHERE = (needed: string) =>
+  `يتطلب ${needed}.`;
+export const MSG_PERM_NEEDED_ELSEWHERE = (by: string) =>
+  `${by} يعتمد على هذا الخيار؛ خفضه يلغيه تلقائياً.`;
+export const MSG_PERM_ELSEWHERE_RAISED = (needed: string, by: string) =>
+  `فُعِّل ${needed} لأن ${by} يتطلبه`;
+export const MSG_PERM_ELSEWHERE_LOCKED = (option: string, needed: string) =>
+  `تعذّر منح «${option}» لأنه يتطلب ${needed} وهو غير متاح لك`;
+export const MSG_PERM_ELSEWHERE_REVOKED = (dropped: string, needed: string) =>
+  `أُلغي ${dropped} لأنه يتطلب ${needed}`;
 export const MSG_PERM_DEPENDENTS_ADJUSTED = (
   view: string,
   page: string,

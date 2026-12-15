@@ -1288,15 +1288,12 @@ describe('the Better Auth surface, per endpoint', () => {
       '200'
     ) as { anyOf?: Record<string, unknown>[] };
     expect(schema.anyOf).toHaveLength(2);
-    const [completed, challenged] = schema.anyOf ?? [];
+    const [completed, challenged = {}] = schema.anyOf ?? [];
     expect(
       Object.keys(completed?.properties as Record<string, unknown>)
     ).toContain('token');
     const challengeKeys = Object.keys(
-      resolveRef(document, challenged ?? {}).properties as Record<
-        string,
-        unknown
-      >
+      resolveRef(document, challenged).properties as Record<string, unknown>
     );
     expect(challengeKeys).toEqual(
       expect.arrayContaining([

@@ -277,6 +277,12 @@ const eslintConfig = [
     },
   },
   {
+    // Test vectors spell the invisible and combining characters they probe
+    // in place; a constant per character would hide the input under test.
+    files: ['tests/**/*.{ts,cjs}'],
+    rules: { 'unicorn/no-magic-escape-sequences': 'off' },
+  },
+  {
     // Core never imports the framework: everything a request is checked
     // against stays testable without it, and replacing Elysia touches only
     // `server/elysia/`, `app.ts` and `server.ts`. The field prose of

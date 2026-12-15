@@ -11,6 +11,8 @@
  *
  * Never call this from a test that asserts a limit.
  */
+import type { app as App } from '@/app';
+
 import { getRateLimitStore } from '@/lib/rate-limit/store';
 
 export function resetRateLimits(): void {
@@ -31,4 +33,24 @@ export function dropMockedClockWindows(): void {
   getRateLimitStore().db.exec(
     `delete from rate_limit where window_start > ${Date.now()}`
   );
+}
+
+/**
+ * An unknown path under the Better Auth prefix, with no `cf-connecting-ip`,
+ * outside development, where `getClientIp` (read per call) has no loopback
+ * fallback. With the limits on, the pre-auth IP limit answers 503 before the
+ * route miss's 404; nothing past it touches a database or a provider.
+ */
+export async function requestWithoutClientIp(
+  app: typeof App
+): Promise<Response> {
+  const nodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'test';
+  try {
+    return await app.handle(
+      new Request('http://localhost/api/auth/rate-limit-off-probe')
+    );
+  } finally {
+    process.env.NODE_ENV = nodeEnv;
+  }
 }

@@ -47,7 +47,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-/tests/**
 /prompt-*.md
 
 # Copied from node_modules by scripts/copy-compression-worker.ts

@@ -34,7 +34,7 @@ const uploadConfig = {
     mediaType: KEYS.img,
     minFileCount: 1,
     maxFileCount: 3,
-    maxFileSize: '8MB',
+    maxFileSize: '256MB',
   },
   pdf: {
     mediaType: KEYS.file,
@@ -46,7 +46,7 @@ const uploadConfig = {
     mediaType: KEYS.file,
     minFileCount: 1,
     maxFileCount: 1,
-    maxFileSize: '16MB',
+    maxFileSize: '256MB',
   },
 } as const;
 

@@ -22,8 +22,9 @@ import {
   cacheRoleUsersCount,
   resolveUserRole,
 } from '../permissions/cache';
-import { RequireGrant } from '../shared/access';
+import { RequireGrant, useResourceAccess } from '../shared/access';
 import { FormHeader } from '../shared/form-header';
+import { createdRowActions } from '../shared/row-actions';
 import { useEntityMutations } from '../shared/use-entity-mutations';
 import { userEntity } from './entity';
 import { UserFields } from './fields';
@@ -43,6 +44,7 @@ function CreateUserForm() {
     defaultValues: DEFAULT_USER,
   });
   const { create } = useEntityMutations<UserClient>(userEntity);
+  const { can } = useResourceAccess(userEntity.resource);
 
   const onSubmit = useCallback(
     (data: CreateUserOutput) => {
@@ -66,6 +68,7 @@ function CreateUserForm() {
           role: resolveUserRole(queryClient, data.roleId) ?? null,
           emailVerified: false,
           phoneNumberVerified: false,
+          ...createdRowActions(can),
         }),
         (row) => {
           cacheRoleUsersCount(queryClient, row.roleId, 1);
@@ -75,7 +78,7 @@ function CreateUserForm() {
         () => cacheRoleUsersCount(queryClient, data.roleId, 1)
       );
     },
-    [create, queryClient]
+    [can, create, queryClient]
   );
 
   return (

@@ -3,7 +3,7 @@ import type { FieldArray, FieldArrayPath, FieldValues } from 'react-hook-form';
 
 import { useCallback, useEffect } from 'react';
 
-import { useFieldArray } from 'react-hook-form';
+import { useFieldArray, useFormState } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -22,6 +22,8 @@ export interface FieldArrayItemProps {
   /** Absent on the drag overlay copy. */
   onRemove?: (index: number) => void;
   showDragHandle?: boolean;
+  /** A disabled form's row: shown, but not removed or moved. */
+  readOnly?: boolean;
 }
 
 interface SortableFieldArrayProps<
@@ -48,6 +50,7 @@ function SortableFieldArray<
   addLabel,
   emptyText,
 }: SortableFieldArrayProps<TValues, TName>) {
+  const { disabled } = useFormState();
   const { fields, append, remove, move } = useFieldArray<
     TValues,
     TName,
@@ -79,17 +82,21 @@ function SortableFieldArray<
 
   return (
     <div className='relative space-y-4'>
-      <Button onClick={handleAdd}>
-        <Icon icon='solar:add-linear' className='size-4' />
-        <span>{addLabel}</span>
-      </Button>
+      {!disabled && (
+        <Button onClick={handleAdd}>
+          <Icon icon='solar:add-linear' className='size-4' />
+          <span>{addLabel}</span>
+        </Button>
+      )}
 
       {fields.length === 0 ? (
         <div className='rounded-lg border-2 border-dashed p-12 text-center'>
           <p>{emptyText}</p>
-          <p className='mt-1 text-sm text-muted-foreground'>
-            اضغط على &quot;{addLabel}&quot; للبدء
-          </p>
+          {!disabled && (
+            <p className='mt-1 text-sm text-muted-foreground'>
+              اضغط على &quot;{addLabel}&quot; للبدء
+            </p>
+          )}
         </div>
       ) : (
         <SortableList
@@ -107,7 +114,11 @@ function SortableFieldArray<
                 id={field.$key}
                 className='rounded-md'
               >
-                <Item showDragHandle index={index} onRemove={remove} />
+                {disabled ? (
+                  <Item readOnly index={index} />
+                ) : (
+                  <Item showDragHandle index={index} onRemove={remove} />
+                )}
               </SortableListItem>
             ))}
           </div>

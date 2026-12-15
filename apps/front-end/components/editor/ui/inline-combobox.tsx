@@ -240,7 +240,7 @@ const InlineComboboxInput = ({
           aria-hidden='true'
           className='invisible overflow-hidden whitespace-nowrap'
         >
-          {value || '\u{200B}'}
+          {value || ZERO_WIDTH_SPACE}
         </span>
 
         <Combobox
@@ -278,6 +278,8 @@ const InlineComboboxContent: typeof ComboboxPopover = ({
     </Portal>
   );
 };
+// Keeps the empty input one line tall.
+const ZERO_WIDTH_SPACE = '\u{200B}';
 
 const comboboxItemVariants = cva(
   'relative mx-1 flex h-7 select-none items-center rounded-sm px-2 text-foreground text-sm outline-none [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',

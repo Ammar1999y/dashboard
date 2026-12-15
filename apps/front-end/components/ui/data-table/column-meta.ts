@@ -12,4 +12,6 @@ export interface DataTableColumnMeta {
   range?: [number, number];
   /** `false` keeps the column out of drag and menu reordering. */
   enableOrdering?: boolean;
+  /** `false` keeps the column at its width when the table has room to spare. */
+  grow?: boolean;
 }

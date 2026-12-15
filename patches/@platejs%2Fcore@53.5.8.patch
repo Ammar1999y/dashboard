@@ -1,0 +1,76 @@
+diff --git a/dist/index.js b/dist/index.js
+index 8b86799..5fb9a27 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -228,7 +228,7 @@ const isHtmlTable = (element) => element.nodeName === "TABLE";
+ const copyBlockMarksToSpanChild = (rootNode) => {
+ 	traverseHtmlElements(rootNode, (element) => {
+ 		const el = element;
+-		if (!element.getAttribute("style")) return true;
++		if (!element.style || !element.getAttribute("style")) return true;
+ 		if (isHtmlBlockElement(el) && !isHtmlTable(el)) {
+ 			const { style: { backgroundColor, color, fontFamily, fontSize, fontStyle, fontWeight, textDecoration } } = el;
+ 			if (backgroundColor || color || fontFamily || fontSize || fontStyle || fontWeight || textDecoration) {
+diff --git a/dist/withSlate-CGuPv-qn.js b/dist/withSlate-CGuPv-qn.js
+index 673e337..007fa8b 100644
+--- a/dist/withSlate-CGuPv-qn.js
++++ b/dist/withSlate-CGuPv-qn.js
+@@ -1446,14 +1446,14 @@ const applyDeepToNodes = ({ apply, node, path = [], query, source }) => {
+ 
+ //#endregion
+ //#region src/lib/utils/checkUtils.ts
+-const isSlateVoid = (element) => element.dataset.slateVoid === "true";
+-const isSlateElement = (element) => element.dataset.slateNode === "element";
+-const isSlateText = (element) => element.dataset.slateNode === "text";
+-const isSlateString = (element) => element.dataset.slateString === "true";
+-const isSlateLeaf = (element) => element.dataset.slateLeaf === "true";
+-const isSlateEditor = (element) => element.dataset.slateEditor === "true";
++const isSlateVoid = (element) => element.dataset?.slateVoid === "true";
++const isSlateElement = (element) => element.dataset?.slateNode === "element";
++const isSlateText = (element) => element.dataset?.slateNode === "text";
++const isSlateString = (element) => element.dataset?.slateString === "true";
++const isSlateLeaf = (element) => element.dataset?.slateLeaf === "true";
++const isSlateEditor = (element) => element.dataset?.slateEditor === "true";
+ const isSlateNode = (element) => isSlateLeaf(element) || isSlateElement(element) || isSlateVoid(element) || isSlateString(element) || isSlateText(element);
+-const isSlatePluginElement = (element, pluginKey) => element.dataset.slateNode === "element" && element.classList.contains(`slate-${pluginKey}`);
++const isSlatePluginElement = (element, pluginKey) => element.dataset?.slateNode === "element" && element.classList.contains(`slate-${pluginKey}`);
+ const isSlatePluginNode = (element, pluginKey) => element.classList.contains(`slate-${pluginKey}`);
+ const getSlateElements = (element) => Array.from(element.querySelectorAll("[data-slate-node=\"element\"]"));
+ 
+@@ -2007,7 +2007,7 @@ const isHtmlInlineElement = (node) => {
+ 	* Valid display values include 'inline flow'. We only care about the first
+ 	* part.
+ 	*/
+-	const displayProperty = element.style.display.split(" ")[0];
++	const displayProperty = (element.style?.display ?? "").split(" ")[0];
+ 	if (displayProperty === "") return tagNameIsInline;
+ 	if (displayProperty.startsWith("inline")) return true;
+ 	if (displayProperty === "inherit" && element.parentElement) return isHtmlInlineElement(element.parentElement);
+@@ -2155,7 +2155,7 @@ const collapseWhiteSpaceChildren = (node, state) => {
+ //#endregion
+ //#region src/lib/plugins/html/utils/collapse-white-space/inferWhiteSpaceRule.ts
+ const inferWhiteSpaceRule = (element) => {
+-	const whiteSpaceProperty = element.style.whiteSpace;
++	const whiteSpaceProperty = element.style?.whiteSpace;
+ 	switch (whiteSpaceProperty) {
+ 		case "break-spaces":
+ 		case "pre":
+@@ -2277,6 +2277,9 @@ const getDeserializedWithStaticRules = (plugin) => {
+ };
+ /** Get a deserializer by type, node names, class names and styles. */
+ const pluginDeserializeHtml = (editor, plugin, { deserializeLeaf, element: el }) => {
++	// Patched: MathML before Chrome 109 has no `style` or `dataset`, which every
++	// rule, query and parser may read. Unmatched, its text is still kept.
++	if (!el.style) return;
+ 	const { node: { isElement: isElementRoot, isLeaf: isLeafRoot } } = plugin;
+ 	const deserializer = getDeserializedWithStaticRules(plugin);
+ 	if (!deserializer) return;
+@@ -2432,7 +2435,7 @@ const htmlElementToLeaf = (editor, element) => {
+ /** Deserialize HTML text node to text. */
+ const htmlTextNodeToString = (node) => {
+ 	if (isHtmlText(node)) {
+-		if (node.parentElement?.dataset.platePreventDeserialization) return "";
++		if (node.parentElement?.dataset?.platePreventDeserialization) return "";
+ 		return node.textContent || "";
+ 	}
+ };

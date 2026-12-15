@@ -1,6 +1,7 @@
 import type { ContactKind } from '@app/shared/validation/enums';
 
 import { generateBackupCodes, startTotp } from '@/lib/account/two-factor';
+import { onSessionLeave } from '@/lib/auth/session-scope';
 import { createDialog } from '@/lib/dialogs';
 
 // None has a `urlId`: each carries data, or must not outlive the page it ends.
@@ -18,6 +19,18 @@ export const backupCodesDialog = createDialog<{
 }>();
 
 export const passkeyDialog = createDialog();
+
+// Each holds a secret or acts on the account that opened it, and outlives the
+// page that mounts it.
+onSessionLeave(() => {
+  for (const dialog of [
+    totpDialog,
+    otpDialog,
+    backupCodesDialog,
+    passkeyDialog,
+  ])
+    dialog.reset();
+});
 
 /** Starts an enrolment and opens the dialog that finishes it, once the server has a secret to show. */
 export async function beginTotpEnrolment() {

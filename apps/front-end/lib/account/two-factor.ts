@@ -62,7 +62,7 @@ const isSame = (a: MethodTarget, b: MethodTarget) =>
 
 /** The server lists methods by the enum's order, then by contact. */
 const sorted = (methods: EnrolledMethod[]) =>
-  methods.toSorted(
+  [...methods].sort(
     (a, b) =>
       TWO_FACTOR_METHODS.indexOf(a.method) -
         TWO_FACTOR_METHODS.indexOf(b.method) ||

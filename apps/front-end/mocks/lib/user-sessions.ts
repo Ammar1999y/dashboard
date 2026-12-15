@@ -86,7 +86,7 @@ export function readSessionsPage({
   const own = userSessions.all().filter((row) => row.userId === userId);
   const current = currentSessionRow(userId);
   const rows = (current ? [...own, current] : own)
-    .toSorted(newestFirst)
+    .sort(newestFirst)
     .filter(
       (row) =>
         !cursor ||

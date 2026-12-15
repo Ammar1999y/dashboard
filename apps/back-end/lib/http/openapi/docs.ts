@@ -23,9 +23,6 @@ export const FIELD_DOCS_MODULES: Readonly<
     import('@app/shared/responses/permissions.docs'),
   'validation/permissions.docs': () =>
     import('@app/shared/validation/permissions.docs'),
-  'responses/users.docs': () => import('@app/shared/responses/users.docs'),
-  'validation/preferences.docs': () =>
-    import('@app/shared/validation/preferences.docs'),
   'validation/sessions.docs': () =>
     import('@app/shared/validation/sessions.docs'),
   'responses/media.docs': () => import('@app/shared/responses/media.docs'),

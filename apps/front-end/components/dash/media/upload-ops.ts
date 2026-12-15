@@ -59,6 +59,7 @@ async function createTree(
     }
   const ordered = [...wanted].sort(([, a], [, b]) => a.length - b.length);
   for (const [key, parts] of ordered) {
+    if (ctx.signal.aborted) break;
     const parent = ids.get(parts.slice(0, -1).join('/'));
     const name = parts[parts.length - 1];
     if (parent === undefined || name === undefined) continue;
@@ -87,6 +88,8 @@ async function uploadInto(
   targetName: string,
   extraDirs: readonly (readonly string[])[]
 ) {
+  // The folder picker answers after a wait, in which the library can go.
+  if (ctx.signal.aborted) return;
   const paths = [...items.map(({ dirs }) => dirs), ...extraDirs].filter(
     (dirs) => dirs.length > 0
   );
@@ -101,10 +104,12 @@ async function uploadInto(
     try {
       ids = await trackBusy(() => createTree(ctx, target, paths));
     } catch (error) {
-      toast.error(MSG_FOLDER_TREE_FAILED(errorMessage(error)));
+      if (!ctx.signal.aborted)
+        toast.error(MSG_FOLDER_TREE_FAILED(errorMessage(error)));
       return;
     }
   }
+  if (ctx.signal.aborted) return;
   const entries: UploadEntry[] = items.flatMap(({ file, dirs }) => {
     const folderId = ids.get(dirs.join('/'));
     if (!folderId) return [];
@@ -214,9 +219,10 @@ export async function uploadDropped(
     try {
       for (const entry of entries) await walk(entry, [], out);
     } catch {
-      toast.error(MSG_DROPPED_FOLDER_UNREADABLE);
+      if (!ctx.signal.aborted) toast.error(MSG_DROPPED_FOLDER_UNREADABLE);
       return;
     }
   }
+  if (ctx.signal.aborted) return;
   uploadItems(ctx, out.items, target, out.dirs);
 }

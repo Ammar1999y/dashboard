@@ -30,6 +30,8 @@ interface UploadOptions extends PrepareOptions {
   resource: DashboardPage;
   /** One the deployment declares for `resource`; omitted, the file is private. */
   purpose?: string;
+  /** Handed what will be sent, once it is prepared. */
+  onPrepared?: (prepared: File) => void;
 }
 
 /**
@@ -40,9 +42,10 @@ interface UploadOptions extends PrepareOptions {
  */
 export async function uploadFile(
   file: File,
-  { resource, purpose, signal, kinds, onConverted }: UploadOptions
+  { resource, purpose, signal, kinds, onConverted, onPrepared }: UploadOptions
 ): Promise<MediaFile> {
   const prepared = await prepareFile(file, { signal, kinds, onConverted });
+  onPrepared?.(prepared);
 
   const { data } = await withStatedWaits(
     () =>

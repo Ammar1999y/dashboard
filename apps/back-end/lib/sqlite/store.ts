@@ -1,7 +1,17 @@
 import type { OpenOptions } from './database';
 import type { SqliteConnection } from './driver';
 
+import { RATE_LIMIT_ENABLED } from '@/lib/env.server';
+
 import { openDatabase } from './database';
+
+/** `RATE_LIMIT=off` turns SQLite off: a store asked for anyway refuses to open. */
+class SqliteOffError extends Error {
+  constructor(path: string) {
+    super(`RATE_LIMIT=off: SQLite is off, and ${path} must not be opened.`);
+    this.name = 'SqliteOffError';
+  }
+}
 
 type Store<Statements> = {
   readonly db: SqliteConnection;
@@ -31,6 +41,7 @@ export function lazyStore<Statements extends object>(
   return {
     get: () => {
       if (holder.store) return holder.store;
+      if (!RATE_LIMIT_ENABLED) throw new SqliteOffError(options.path);
 
       const db = openDatabase(options);
       try {

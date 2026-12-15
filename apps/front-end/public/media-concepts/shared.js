@@ -742,13 +742,14 @@
       }
     });
   }
+  const ASTRAL_PLACEHOLDER = '\u{1}';
   function visible() {
     const rawQuery = $('#search')
       .value.replace(/\p{Cc}/gu, '')
       .trim();
     const indexableQuery = [...rawQuery]
       .map((character) =>
-        character.codePointAt(0) > 65_535 ? '\u{1}' : character
+        character.codePointAt(0) > 65_535 ? ASTRAL_PLACEHOLDER : character
       )
       .join('');
     const query =

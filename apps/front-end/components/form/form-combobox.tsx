@@ -42,6 +42,7 @@ export interface ComboboxOption {
 }
 
 const NO_OPTIONS: readonly ComboboxOption[] = [];
+const NO_ITEMS: never[] = [];
 
 interface FormComboboxProps<T> {
   name: string;
@@ -54,8 +55,15 @@ interface FormComboboxProps<T> {
   endpoint: OptionsRead<NoInfer<T>>;
   /** A module-level function: it is a memo dependency. */
   toOption: (item: T) => ComboboxOption;
-  /** Offered after the server's options — a module constant. */
+  /**
+   * Offered after the server's options, unless it lists the same id — a
+   * module constant, or memoized.
+   */
   extraOptions?: readonly ComboboxOption[];
+  /** Off: no request at all, for a user the read would refuse; only `extraOptions` are offered. */
+  remote?: boolean;
+  /** Said when there is no option at all, unlike a search that matched none. */
+  emptyText?: string;
   /** Pinned under the list — hoist it, or it rebuilds on every render. */
   footer?: ReactNode;
   className?: string;
@@ -75,6 +83,8 @@ function FormCombobox<T>({
   endpoint,
   toOption,
   extraOptions = NO_OPTIONS,
+  remote = true,
+  emptyText = MSG_NO_RESULTS,
   footer,
   className,
 }: FormComboboxProps<T>) {
@@ -84,14 +94,17 @@ function FormCombobox<T>({
   } = useController({ name });
   const [open, setOpen] = useState(false);
 
-  const { data, isFetching, error, refetch } = useEndpointQuery<
-    OptionsRead<T>,
-    T[]
-  >(endpoint, undefined, { queryKey });
-  const options = useMemo(
-    () => [...(data?.map(toOption) ?? []), ...extraOptions],
-    [data, toOption, extraOptions]
-  );
+  const query = useEndpointQuery<OptionsRead<T>, T[]>(endpoint, undefined, {
+    queryKey,
+    enabled: remote,
+  });
+  const { isFetching, error, refetch } = query;
+  const data = remote ? query.data : NO_ITEMS;
+  const options = useMemo(() => {
+    const listed = data?.map(toOption) ?? [];
+    const ids = new Set(listed.map((option) => option.id));
+    return [...listed, ...extraOptions.filter((option) => !ids.has(option.id))];
+  }, [data, toOption, extraOptions]);
 
   const selected = typeof value === 'string' && value ? value : null;
   const selectedLabel = options.find((option) => option.id === selected)?.label;
@@ -101,9 +114,9 @@ function FormCombobox<T>({
   const handleOpenChange = useCallback(
     (next: boolean) => {
       setOpen(next);
-      if (next && !isFetching) void refetch();
+      if (next && remote && !isFetching) void refetch();
     },
-    [isFetching, refetch]
+    [isFetching, refetch, remote]
   );
 
   const handleSelect = useCallback(
@@ -154,7 +167,7 @@ function FormCombobox<T>({
             <CommandList>
               {data && (
                 <CommandEmpty className='flex h-20 items-center justify-center font-semibold'>
-                  {MSG_NO_RESULTS}
+                  {options.length === 0 ? emptyText : MSG_NO_RESULTS}
                 </CommandEmpty>
               )}
               {!data && error && (

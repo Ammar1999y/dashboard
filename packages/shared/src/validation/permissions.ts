@@ -1,4 +1,4 @@
-import type { PermissionAction } from '../permissions/constants';
+import type { PageAction, PermissionAction } from '../permissions/constants';
 
 import * as z from 'zod';
 
@@ -6,6 +6,7 @@ import { permissionValidationMsg } from '../messages/validation';
 import {
   DASHBOARD_PAGE_NAMES,
   getAvailablePermissions,
+  PAGE_PREREQUISITES,
   PERMISSION_ACTION_NAMES,
 } from '../permissions/constants';
 import {
@@ -167,6 +168,38 @@ function noDuplicatePageNames(items: { name: string }[], ctx: z.RefinementCtx) {
   }
 }
 
+const grants = (
+  items: readonly { name: string; permissions: Record<string, unknown> }[],
+  { page, action }: PageAction
+) =>
+  items.some((item) => item.name === page && item.permissions[action] === true);
+
+function pagePrerequisites(
+  items: { name: string; permissions: Record<string, unknown> }[],
+  ctx: z.RefinementCtx
+) {
+  for (const { grant, requires } of PAGE_PREREQUISITES)
+    if (grants(items, grant) && !grants(items, requires))
+      ctx.addIssue({
+        code: 'custom',
+        message: permissionValidationMsg.prerequisiteRequired(grant, requires),
+      });
+}
+
+/** "The array holds `page` granting `action`", in JSON Schema. */
+const containsGrant = ({ page, action }: PageAction) => ({
+  contains: {
+    properties: {
+      name: { const: page },
+      permissions: {
+        properties: { [action]: { const: true } },
+        required: [action],
+      },
+    },
+    required: ['name', 'permissions'],
+  },
+});
+
 /**
  * Bounded because each page entry is an INSERT and an audit-payload entry. The
  * caller's own checks go first, so the published keywords keep their order.
@@ -175,7 +208,16 @@ const pageMatrix = (array: z.ZodArray<typeof pagePermissionSchema>) =>
   array
     .max(PERMISSIONS_ARRAY_MAX, permissionValidationMsg.permissionsMaxLength)
     .superRefine(noDuplicatePageNames)
-    .meta({ 'x-unique-by': 'name' });
+    .superRefine(pagePrerequisites)
+    .meta({
+      'x-unique-by': 'name',
+      // The refinement above, as the document states it.
+      allOf: PAGE_PREREQUISITES.map(({ grant, requires }) => ({
+        if: containsGrant(grant),
+        // eslint-disable-next-line unicorn/no-thenable -- `then` is a JSON Schema conditional keyword
+        then: containsGrant(requires),
+      })),
+    });
 
 export const permissionsArraySchema = pageMatrix(z.array(pagePermissionSchema));
 

@@ -5,7 +5,6 @@ import type {
 
 import Color from 'colorjs.io';
 import * as z from 'zod';
-import { PRESET_NAME_MAX } from '@app/shared/validation/constants';
 
 import { resolvePresetStyles } from '../../components/theme-customizer/apply-preset';
 import {
@@ -18,6 +17,8 @@ import { ContrastError, fixContrast } from './theme-contrast';
 export const COMMUNITY_URL = 'https://tweakcn.com/community';
 export const COMMUNITY_LIMIT = 20;
 const COMMUNITY_PREFIX = 'tweakcn-';
+/** The longest preset id, prefix included, this importer mints. */
+export const PRESET_ID_MAX = 50;
 
 export class CommunityImportError extends Error {
   override name = 'CommunityImportError';
@@ -34,7 +35,7 @@ const stylesSchema = z.object({ light: styleSchema, dark: styleSchema });
 const idSchema = z
   .string()
   .regex(/^[a-z0-9-]+$/)
-  .max(PRESET_NAME_MAX - COMMUNITY_PREFIX.length);
+  .max(PRESET_ID_MAX - COMMUNITY_PREFIX.length);
 const communityResponseSchema = z.object({
   themes: z
     .array(

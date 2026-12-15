@@ -1,4 +1,5 @@
 import { fieldDocs, schemaDocs } from '../api/field-docs';
+import { PAGE_PREREQUISITES } from '../permissions/constants';
 import { ROLE_DESCRIPTION_MAX, ROLE_NAME_MAX } from './constants';
 import {
   adminUpdatePermissionBodySchema,
@@ -14,8 +15,13 @@ import {
 
 const ROLE_DESCRIPTION = `${STRICT_TEXT_DESCRIPTION}. ${strictTextMaximum(ROLE_DESCRIPTION_MAX)}`;
 
-const MATRIX_RULES =
-  'Page names must be unique. Unsupported actions may be omitted or false, never true.';
+const MATRIX_RULES = [
+  'Page names must be unique. Unsupported actions may be omitted or false, never true.',
+  ...PAGE_PREREQUISITES.map(
+    ({ grant, requires }) =>
+      `Granting \`${grant.action}\` on \`${grant.page}\` requires \`${requires.action}\` on \`${requires.page}\`.`
+  ),
+].join(' ');
 
 export const docs = [
   fieldDocs(createPermissionSchema, {

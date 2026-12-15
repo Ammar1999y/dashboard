@@ -16,6 +16,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Icon } from '@/components/ui/icon';
 
 import { useIsCut } from './clip';
+import { useMedia } from './context';
 import { InlineEditor } from './inline-editor';
 import styles from './media.module.css';
 import { useBrowser } from './store';
@@ -29,7 +30,9 @@ export function useItemState(key: ItemKey) {
     (s) => s.editing?.kind === 'rename' && s.editing.key === key
   );
   const flashing = useBrowser((s) => s.flash === key);
-  return { selected, cursor, cut, editing, flashing };
+  // A drag moves; whether this item may is decided when it starts.
+  const movable = useMedia().access.canEdit;
+  return { selected, cursor, cut, editing, flashing, movable };
 }
 
 /**
@@ -42,7 +45,14 @@ const dropTargetClass =
 /** The attributes the views style and the browser's handlers read. */
 export const itemAttributes = (
   key: ItemKey,
-  { selected, cursor, cut, editing, flashing }: ReturnType<typeof useItemState>,
+  {
+    selected,
+    cursor,
+    cut,
+    editing,
+    flashing,
+    movable,
+  }: ReturnType<typeof useItemState>,
   dropTarget?: string
 ) => ({
   'data-item': key,
@@ -52,7 +62,7 @@ export const itemAttributes = (
   'data-dz': dropTarget,
   role: 'option' as const,
   'aria-selected': selected,
-  draggable: !editing,
+  draggable: movable && !editing,
   className: cn(
     dropTargetClass,
     cut &&

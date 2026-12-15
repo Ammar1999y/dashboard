@@ -88,6 +88,8 @@ export interface CommandState {
 type CommandGroup =
   'ملف' | 'تحديد' | 'تنقل' | 'عرض' | 'بحث' | 'ترتيب' | 'مساعدة';
 
+type Grant = 'canCreate' | 'canEdit' | 'canDelete';
+
 export interface Command {
   id: string;
   label: string;
@@ -96,6 +98,11 @@ export interface Command {
   kbd?: string;
   group: CommandGroup;
   danger?: boolean;
+  /**
+   * What the role must hold for the command to be shown at all; `enabled`
+   * greys out one it holds but cannot use here. `enabled` must imply it.
+   */
+  grant?: Grant;
   enabled: (state: CommandState) => boolean;
   run: (ctx: MediaContext, state: CommandState) => void;
 }
@@ -112,6 +119,9 @@ const oneFolder = (state: CommandState) => {
   const item = one(state);
   return item?.kind === 'folder' ? item.folder : undefined;
 };
+
+const canPaste = (state: CommandState) =>
+  state.access.canEdit && !!state.clip && !state.clip.busy;
 
 const canSetVisibility = (state: CommandState, to: BucketType) => {
   const file = oneFile(state);
@@ -160,6 +170,7 @@ export const COMMANDS: readonly Command[] = [
     icon: 'lucide:folder-plus',
     kbd: 'Alt+N',
     group: 'ملف',
+    grant: 'canCreate',
     enabled: (s) => s.access.canCreate,
     run: (ctx) => startNewFolder(ctx),
   },
@@ -169,6 +180,7 @@ export const COMMANDS: readonly Command[] = [
     icon: 'lucide:upload',
     kbd: 'Alt+U',
     group: 'ملف',
+    grant: 'canCreate',
     enabled: (s) => s.access.canCreate,
     run: (ctx) => ctx.pickFiles({}),
   },
@@ -177,6 +189,7 @@ export const COMMANDS: readonly Command[] = [
     label: 'رفع مجلد كامل…',
     icon: 'lucide:folder-up',
     group: 'ملف',
+    grant: 'canCreate',
     enabled: (s) => s.access.canCreate,
     run: (ctx) => ctx.pickFiles({ directory: true }),
   },
@@ -185,6 +198,7 @@ export const COMMANDS: readonly Command[] = [
     label: 'رفع ملفات إلى هذا المجلد…',
     icon: 'lucide:upload',
     group: 'ملف',
+    grant: 'canCreate',
     enabled: (s) => s.access.canCreate && !!oneFolder(s),
     run: (ctx, s) => {
       const folder = oneFolder(s);
@@ -232,6 +246,7 @@ export const COMMANDS: readonly Command[] = [
     icon: 'lucide:pencil',
     kbd: 'F2',
     group: 'ملف',
+    grant: 'canEdit',
     enabled: (s) => {
       const item = one(s);
       return !!item && canEditItem(s.access, item);
@@ -244,6 +259,7 @@ export const COMMANDS: readonly Command[] = [
     icon: 'lucide:scissors',
     kbd: 'Mod+X',
     group: 'ملف',
+    grant: 'canEdit',
     enabled: (s) =>
       s.items.length > 0 &&
       !s.clip?.busy &&
@@ -256,8 +272,21 @@ export const COMMANDS: readonly Command[] = [
     icon: 'lucide:clipboard-paste',
     kbd: 'Mod+V',
     group: 'ملف',
-    enabled: (s) => !!s.clip && !s.clip.busy,
+    grant: 'canEdit',
+    enabled: canPaste,
     run: (ctx) => void pasteInto(ctx, pasteTarget(), askForFoldersOnly),
+  },
+  {
+    id: 'pasteinto',
+    label: 'لصق في المجلد',
+    icon: 'lucide:clipboard-paste',
+    group: 'ملف',
+    grant: 'canEdit',
+    enabled: (s) => canPaste(s) && !!oneFolder(s),
+    run: (ctx, s) => {
+      const folder = oneFolder(s);
+      if (folder) void pasteInto(ctx, folder.id, askForFoldersOnly);
+    },
   },
   {
     id: 'cancelcut',
@@ -275,6 +304,7 @@ export const COMMANDS: readonly Command[] = [
     kbd: 'Delete',
     group: 'ملف',
     danger: true,
+    grant: 'canDelete',
     enabled: (s) =>
       s.items.length > 0 &&
       s.items.every((item) => canDeleteItem(s.access, item)),
@@ -555,10 +585,13 @@ export function command(id: string): Command {
   return found;
 }
 
+export const isGranted = (cmd: Command, access: CommandState['access']) =>
+  !cmd.grant || access[cmd.grant];
+
 /** Runs `id` when it is offered now. */
 export function runCommand(ctx: MediaContext, id: string, state: CommandState) {
   const cmd = command(id);
-  if (cmd.enabled(state)) cmd.run(ctx, state);
+  if (isGranted(cmd, state.access) && cmd.enabled(state)) cmd.run(ctx, state);
 }
 
 interface StateSources {

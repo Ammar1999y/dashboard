@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 
 import { Icon } from '@/components/ui/icon';
 
+// eslint-disable-next-line tailwind/fixed-colors -- a scrim over the previewed media, dark in every theme
 const buttonVariants = cva('rounded bg-[rgba(0,0,0,0.5)] px-1', {
   defaultVariants: {
     variant: 'default',

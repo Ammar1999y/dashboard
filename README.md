@@ -38,7 +38,13 @@ bun run test            # the back-end unit tier
 Each app's own `package.json` lists its full script set (`test:all`, `smoke`,
 `db:generate`, `check:schema-drift`, …). Git hooks come from the root
 `lefthook.yml` and run each job inside the workspace it names; `bun run verify`
-inside `apps/back-end` runs the whole pre-push set by hand.
+inside `apps/back-end` runs the whole pre-push set by hand. The pre-push hook
+itself (`scripts/push-scope.mjs`) leaves out what the pushed commits cannot
+affect: the other app's slow jobs, or every check but the secret scan and the
+document references for a push of root prose alone. `bun run verify:push` at
+the root runs that hook's choice for what the branch is about to push, without
+pushing. After pulling a change to `scripts/install-git-hooks.mjs`, run
+`bun run prepare`: the installed hooks carry its patches.
 
 Type checking uses [Bun's built-in checker](https://bun.com/docs/runtime/check).
 Run `bun check -p apps/back-end` from the root to check one workspace.
@@ -166,6 +172,12 @@ workspace already declares, install it with that workspace's specifier —
 `bun add zod@4.6.5` inside the app — or run the check and copy what it prints.
 Bun catalogs will replace the script once Renovate can update them; the
 script's header says when and how.
+
+The root `overrides` force `katex` past the releases `@platejs/math` and
+`micromark-extension-math` ask for, which GHSA-238p-pmpm-9mq7 affects.
+`apps/front-end/scripts/build-editor-css.ts` fails the build once Plate pins
+another release. Drop the override only when, without it, `bun why katex` shows
+no release below 0.18.2 and `bun run audit` (in `apps/back-end`) passes.
 
 ## Deployment
 

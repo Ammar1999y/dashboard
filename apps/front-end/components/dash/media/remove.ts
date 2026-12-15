@@ -9,6 +9,11 @@ import { IDS_ARRAY_MAX } from '@app/shared/validation/constants';
 import { MSG_DELETED_ITEMS } from '@/constants/messages';
 import { hasErrorCode } from '@/lib/api/fetch';
 import { isCommitted } from '@/lib/api/mutation';
+import {
+  checkSession,
+  SessionChangedError,
+  sessionSignal,
+} from '@/lib/auth/session-scope';
 import { deleteSelection } from '@/lib/media/actions';
 import { retryWhileBusy, whileSelectionBusy } from '@/lib/media/busy';
 import { idOfKey, isFolderKey, selectionOf } from '@/lib/media/keys';
@@ -33,6 +38,7 @@ export interface DeleteOutcome {
 /**
  * Deletes `keys`, files and folders together, in runs of the route's size.
  * Each run is one transaction, all or nothing; a refusal stops only its own.
+ * A switch of account stops them all, rejecting with `SessionChangedError`.
  */
 export async function deleteItems(
   ctx: MediaContext,
@@ -47,6 +53,7 @@ export async function deleteItems(
   }
 ): Promise<DeleteOutcome> {
   const { queryClient } = ctx;
+  const session = sessionSignal();
   const outcome: DeleteOutcome = {
     deleted: [],
     errors: [],
@@ -70,12 +77,14 @@ export async function deleteItems(
       const selection = selectionOf(run);
       try {
         await whileSelectionBusy(selection, () =>
-          retryWhileBusy(() =>
-            deleteSelection(queryClient, selection, { recursive })
-          )
+          retryWhileBusy(() => {
+            checkSession(session);
+            return deleteSelection(queryClient, selection, { recursive });
+          })
         );
         outcome.deleted.push(...run);
       } catch (error) {
+        if (error instanceof SessionChangedError) throw error;
         if (isCommitted(error)) outcome.deleted.push(...run);
         else if (
           hasErrorCode(error, FILE_IN_USE_CODE) &&

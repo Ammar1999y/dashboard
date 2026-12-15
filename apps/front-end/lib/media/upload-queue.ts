@@ -34,7 +34,11 @@ export interface UploadItem {
   converted?: boolean;
   /** What the server stored. */
   result?: LibraryFile;
-  /** An object URL of a picked image, revoked when the item leaves the list. */
+  /**
+   * An object URL of the image as prepared, revoked when the item leaves the
+   * list. Never of the picked file: decoding that for a thumbnail is what
+   * preparation bounds.
+   */
   preview?: string;
 }
 
@@ -97,6 +101,16 @@ async function run(queryClient: QueryClient, item: UploadItem) {
         onRetry: () =>
           patch(item.id, { status: 'uploading', retryAt: undefined }),
         onConverted: () => patch(item.id, { converted: true }),
+        onPrepared: (prepared) => {
+          if (controller.signal.aborted || !prepared.type.startsWith('image/'))
+            return;
+          const current = useUploads
+            .getState()
+            .items.find((entry) => entry.id === item.id);
+          // A retry prepares the file again; the first preview stands.
+          if (current && !current.preview)
+            patch(item.id, { preview: URL.createObjectURL(prepared) });
+        },
       }
     );
     batch.done += 1;
@@ -153,9 +167,6 @@ export function enqueueUploads(
     folderId,
     folderName,
     status: 'waiting',
-    preview: file.type.startsWith('image/')
-      ? URL.createObjectURL(file)
-      : undefined,
   }));
   useUploads.setState(({ items }) => ({
     items: [...items, ...added],

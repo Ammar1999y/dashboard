@@ -429,7 +429,7 @@ export function createRouteGateAnalyzer(
     if (
       !(ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) ||
       !ts.isCallExpression(callback.parent) ||
-      !callback.parent.arguments.some((argument) => argument === callback)
+      !callback.parent.arguments.includes(callback)
     )
       return null;
     const callee = unwrapped(callback.parent.expression);

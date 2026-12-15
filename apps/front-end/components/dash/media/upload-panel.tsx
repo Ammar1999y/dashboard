@@ -30,6 +30,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { LabelTooltip } from '@/components/ui/tooltip';
 
+import { useMedia } from './context';
 import styles from './media.module.css';
 import { DocTile } from './thumb';
 
@@ -105,8 +106,10 @@ const Row = memo(({ item }: { item: UploadItem }) => {
     () => retryUpload(queryClient, item.id),
     [queryClient, item.id]
   );
+  const { canCreate } = useMedia().access;
   const active = isActiveUpload(item);
-  const again = item.status === 'failed' || item.status === 'cancelled';
+  const again =
+    canCreate && (item.status === 'failed' || item.status === 'cancelled');
   return (
     <div
       className={cn(

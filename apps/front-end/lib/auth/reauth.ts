@@ -3,6 +3,8 @@ import type { RetryOptions } from '@/lib/api/reauth-retry';
 import { retryAfterReauth } from '@/lib/api/reauth-retry';
 import { createDialog } from '@/lib/dialogs';
 
+import { sessionSignal } from './session-scope';
+
 export interface ReauthRequest {
   /** Names the opening, so the dialog's body starts clean for each. */
   id: number;
@@ -12,6 +14,8 @@ export interface ReauthRequest {
   proving: boolean;
   /** Callers still waiting on the answer; the prompt closes when the last one aborts. */
   waiters: number;
+  /** The account it was opened for: when that one leaves, it is declined. */
+  session: AbortSignal;
 }
 
 /**
@@ -23,16 +27,19 @@ export const reauthDialog = createDialog<ReauthRequest>();
 let pending: Promise<boolean> | null = null;
 let current: ReauthRequest | null = null;
 let openings = 0;
-let provenAt = 0;
+let stopWatching = () => {};
+/** The last proof, and the account it opened the window for. */
+let proven: { at: number; session: AbortSignal } | null = null;
 
 /** Ends `request`. A second call, such as the close that follows a proof, is ignored. */
-export function settleReauth(request: ReauthRequest, proven: boolean) {
+export function settleReauth(request: ReauthRequest, wasProven: boolean) {
   if (request.settled) return;
   request.settled = true;
   pending = null;
   current = null;
-  if (proven) provenAt = Date.now();
-  request.resolve(proven);
+  stopWatching();
+  if (wasProven) proven = { at: Date.now(), session: request.session };
+  request.resolve(wasProven);
   reauthDialog.close();
 }
 
@@ -44,20 +51,28 @@ export function settleReauth(request: ReauthRequest, proven: boolean) {
  * A caller whose `signal` aborts stops waiting, and the prompt closes with the
  * last one to stop unless a proof is already in flight: it would otherwise
  * stay open for a request nobody is waiting on.
+ *
+ * It is declined the moment the account it was opened for leaves, proof in
+ * flight or not: the next account must not answer it.
  */
 export function requestReauth(signal?: AbortSignal): Promise<boolean> {
   if (signal?.aborted) return Promise.reject(signal.reason);
 
   pending ??= new Promise<boolean>((resolve) => {
     openings += 1;
-    current = {
+    const opened: ReauthRequest = {
       id: openings,
       resolve,
       settled: false,
       proving: false,
       waiters: 0,
+      session: sessionSignal(),
     };
-    reauthDialog.open(current);
+    const decline = () => settleReauth(opened, false);
+    opened.session.addEventListener('abort', decline, { once: true });
+    stopWatching = () => opened.session.removeEventListener('abort', decline);
+    current = opened;
+    reauthDialog.open(opened);
   });
 
   const answer = pending;
@@ -81,8 +96,19 @@ export function markProving(request: ReauthRequest, proving: boolean) {
   request.proving = proving;
 }
 
-const prompt = (startedAt: number, signal?: AbortSignal) =>
-  provenAt > startedAt ? Promise.resolve(true) : requestReauth(signal);
+/**
+ * Answers for the account `session` belongs to only: a proof made for another
+ * opens no window for this one, and an answer given after it left is "no".
+ */
+async function prompt(
+  session: AbortSignal,
+  startedAt: number,
+  signal?: AbortSignal
+) {
+  if (session.aborted) return false;
+  if (proven?.session === session && proven.at > startedAt) return true;
+  return (await requestReauth(signal)) && !session.aborted;
+}
 
 /**
  * Runs `attempt` and, when the server answers `REAUTH_REQUIRED`, prompts and
@@ -93,4 +119,10 @@ const prompt = (startedAt: number, signal?: AbortSignal) =>
 export const withReauth = <T>(
   attempt: () => Promise<T>,
   options: Pick<RetryOptions, 'signal' | 'singleUse'> = {}
-) => retryAfterReauth(attempt, { ...options, prompt });
+) => {
+  const session = sessionSignal();
+  return retryAfterReauth(attempt, {
+    ...options,
+    prompt: (startedAt, signal) => prompt(session, startedAt, signal),
+  });
+};

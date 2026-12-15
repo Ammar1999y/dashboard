@@ -2,10 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import type { ThemePreset } from '../../components/theme-customizer/types';
 
 import Color from 'colorjs.io';
-import {
-  DEFAULT_PREFERENCES,
-  preferencesSchema,
-} from '@app/shared/validation/preferences';
 
 import {
   getPresetThemeStyles,
@@ -21,8 +17,15 @@ import {
   findCommunityAction,
   mergeCommunityPresets,
   normalizeCommunityStyles,
+  PRESET_ID_MAX,
   readCommunityResponse,
 } from './tweakcn-community';
+
+/** A preset id is a registry key and a `<select>` value: a plain slug. */
+function expectPresetId(id: string) {
+  expect(id).toMatch(/^[a-z0-9][a-z0-9-]*$/);
+  expect(id.length).toBeLessThanOrEqual(PRESET_ID_MAX);
+}
 
 const upstreamStyles = {
   light: {
@@ -117,7 +120,7 @@ describe('tweakcn community importer', () => {
     expect(kept).not.toHaveProperty('letter-spacing');
   });
 
-  test('updates matching IDs and keeps IDs compatible with saved preferences', () => {
+  test('updates matching IDs and keeps them plain slugs', () => {
     const themes = readCommunityResponse(flight({ themes: upstreamThemes }));
     const { presets: first } = mergeCommunityPresets({}, themes);
     const { presets: second } = mergeCommunityPresets(
@@ -132,10 +135,7 @@ describe('tweakcn community importer', () => {
     );
     expect(Object.keys(second)).toEqual(Object.keys(first));
     expect(second['tweakcn-test-0'].styles.light.primary).toBe('#B00000');
-    for (const preset of Object.keys(second))
-      expect(
-        preferencesSchema.safeParse({ ...DEFAULT_PREFERENCES, preset }).success
-      ).toBe(true);
+    for (const preset of Object.keys(second)) expectPresetId(preset);
   });
 
   test('matches labels or preset names without adding duplicates or changing existing IDs', () => {
@@ -255,7 +255,7 @@ describe('tweakcn community importer', () => {
   });
 });
 
-test('imported presets use the existing registry, preferences and CSS contract', () => {
+test('imported presets use the existing registry, id and CSS contract', () => {
   const imported = Object.keys(themePresets).filter((id) =>
     id.startsWith('tweakcn-')
   );
@@ -269,10 +269,7 @@ test('imported presets use the existing registry, preferences and CSS contract',
   ).toBe(Object.keys(themePresets).length);
   for (const id of imported) {
     expect(Object.keys(themePresets[id]).sort()).toEqual(['label', 'styles']);
-    expect(
-      preferencesSchema.safeParse({ ...DEFAULT_PREFERENCES, preset: id })
-        .success
-    ).toBe(true);
+    expectPresetId(id);
     const resolved = getPresetThemeStyles(id);
     for (const mode of ['light', 'dark'] as const) {
       expect(computeThemeVars(resolved, mode)['--primary']).toBeTruthy();

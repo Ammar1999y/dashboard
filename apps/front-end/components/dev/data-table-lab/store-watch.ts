@@ -11,7 +11,6 @@ const COLUMN_SLICES = [
   'columnVisibility',
   'columnPinning',
   'columnSizing',
-  'columnResizing',
 ] as const;
 
 const TABLE_URL_KEYS = [

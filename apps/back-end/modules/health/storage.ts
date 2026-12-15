@@ -17,6 +17,9 @@
  *
  * It CANNOT prove the volume is persistent: SQLite creates the same path in the
  * container layer just as happily. Only surviving a redeploy proves that.
+ *
+ * With `RATE_LIMIT=off` no SQLite store exists: both probes check PostgreSQL
+ * only.
  */
 import type { storageReadySchema } from '@app/shared/responses/health';
 import type * as z from 'zod';
@@ -28,6 +31,7 @@ import { HTTP_STATUS } from '@app/shared/http-status';
 import { MSG_INTERNAL_ERROR } from '@app/shared/messages/common';
 import { MAINTENANCE_TOKEN_HEADER } from '@app/shared/validation/health';
 
+import { RATE_LIMIT_ENABLED } from '@/lib/env.server';
 import { bind } from '@/lib/http/binding';
 import { maintenanceTokenMatches } from '@/lib/maintenance/token';
 import {
@@ -64,6 +68,15 @@ async function postgresReachable(): Promise<boolean> {
   return false;
 }
 
+function readiness(checks: z.input<typeof storageReadySchema>['checks']) {
+  return Object.values(checks).every(Boolean)
+    ? { raw: { status: 'ok' as const, checks } }
+    : {
+        raw: { status: 'degraded' as const, checks },
+        status: HTTP_STATUS.SERVICE_UNAVAILABLE,
+      };
+}
+
 export const storageHealthBinding = bind(getStorageHealth, {
   preAuthIpLimit: false,
   credential: (headers) =>
@@ -89,6 +102,9 @@ export const storageHealthBinding = bind(getStorageHealth, {
   },
   handler: async ({ query }) => {
     try {
+      if (!RATE_LIMIT_ENABLED)
+        return readiness({ postgres: await postgresReachable() });
+
       const store = getRateLimitStore();
       const pragmas = describeDatabase(store.db);
 
@@ -126,12 +142,7 @@ export const storageHealthBinding = bind(getStorageHealth, {
         checks.writable = Boolean(written);
       }
 
-      return Object.values(checks).every(Boolean)
-        ? { raw: { status: 'ok' as const, checks } }
-        : {
-            raw: { status: 'degraded' as const, checks },
-            status: HTTP_STATUS.SERVICE_UNAVAILABLE,
-          };
+      return readiness(checks);
     } catch (error) {
       logLine('error', {
         msg: 'storage readiness failed',

@@ -42,9 +42,9 @@ import {
 } from './throttle';
 
 export function generateOtpCode(): string {
-  return crypto
-    .randomInt(10 ** (OTP_CODE_LENGTH - 1), 10 ** OTP_CODE_LENGTH)
-    .toString();
+  return String(
+    crypto.randomInt(10 ** (OTP_CODE_LENGTH - 1), 10 ** OTP_CODE_LENGTH)
+  );
 }
 
 export function calculateOtpExpiry(): Date {

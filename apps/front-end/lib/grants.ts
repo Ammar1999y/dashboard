@@ -27,6 +27,17 @@ export function readGrants(session: unknown): ActorPermissions {
   );
 }
 
+/** What `permissions` grant, as one string: equal whenever they grant the same. */
+export const grantsKey = (permissions: ActorPermissions) =>
+  Object.entries(permissions)
+    .flatMap(([page, actions]) =>
+      Object.entries(actions ?? {})
+        .filter(([, granted]) => granted)
+        .map(([action]) => `${page}.${action}`)
+    )
+    .sort((a, b) => a.localeCompare(b))
+    .join(' ');
+
 /** The role the session was signed in under, or `null` for an account without one. */
 export function readRoleId(session: unknown): string | null {
   const parsed = roleSchema.safeParse(session);

@@ -1,6 +1,7 @@
 import type { PagePermission } from '@/types/permission';
 import type {
   DashboardPage,
+  PageAction,
   PermissionAction,
 } from '@app/shared/permissions/constants';
 import type { ActorPermissions } from '@app/shared/permissions/scope';
@@ -13,6 +14,7 @@ import {
   DASHBOARD_PAGE_NAMES,
   getAvailablePermissions,
   OWN_ACTION_MAP,
+  PAGE_PREREQUISITES,
 } from '@app/shared/permissions/constants';
 import { actorHoldsAction } from '@app/shared/permissions/scope';
 import {
@@ -23,13 +25,19 @@ import {
   MSG_PERM_COLUMN_GRANTED,
   MSG_PERM_COLUMN_SKIPPED,
   MSG_PERM_DEPENDENTS_ADJUSTED,
+  MSG_PERM_ELSEWHERE,
+  MSG_PERM_ELSEWHERE_LOCKED,
+  MSG_PERM_ELSEWHERE_RAISED,
+  MSG_PERM_ELSEWHERE_REVOKED,
   MSG_PERM_LOWERED_TO,
+  MSG_PERM_NEEDED_ELSEWHERE,
   MSG_PERM_NOT_GRANTED,
   MSG_PERM_NOT_GRANTED_ON,
   MSG_PERM_NOT_OFFERED,
   MSG_PERM_OPTION_LOCKED,
   MSG_PERM_PAGE_SUMMARY,
   MSG_PERM_PREREQUISITES,
+  MSG_PERM_REQUIRES_ELSEWHERE,
   MSG_PERM_REVOKED,
   MSG_PERM_ROW_CLEARED,
   MSG_PERM_ROW_GRANTED,
@@ -144,6 +152,42 @@ for (const page of PAGES) {
 export const cellDef = (page: DashboardPage, verb: Verb): CellDef | null =>
   CELLS[page][verb];
 
+/** A cell at the level that grants an action. */
+export interface CellAt extends CellRef {
+  level: Level;
+}
+
+function cellGranting({ page, action }: PageAction): CellAt | null {
+  const verbs = PAGE_VERBS[page];
+  for (const verb of verbs) {
+    const def = CELLS[page][verb];
+    if (def?.action === action) return { page, verb, level: 2 };
+    if (def?.own === action) return { page, verb, level: 1 };
+  }
+  return null;
+}
+
+/**
+ * `PAGE_PREREQUISITES` as cells: a grant that needs a cell on another page,
+ * which the server refuses a role without. A test holds every entry to a cell.
+ */
+export const CROSS_PAGE: readonly { grant: CellAt; requires: CellAt }[] =
+  PAGE_PREREQUISITES.flatMap(({ grant, requires }) => {
+    const from = cellGranting(grant);
+    const to = cellGranting(requires);
+    return from && to ? { grant: from, requires: to } : [];
+  });
+
+const isCell = (cell: CellRef, page: DashboardPage, verb: Verb) =>
+  cell.page === page && cell.verb === verb;
+
+/** «عرض الكل» في «الصلاحيات». */
+const elsewhereLabel = ({ page, verb, level }: CellAt) =>
+  MSG_PERM_ELSEWHERE(
+    actionLabelAt(page, verb, level),
+    DASHBOARD_PAGE_LABELS[page]
+  );
+
 /** The verbs `page` offers, in column order. */
 export const verbsOf = (page: DashboardPage): readonly Verb[] =>
   PAGE_VERBS[page];
@@ -246,16 +290,16 @@ export function changedCells(a: Levels, b: Levels): CellRef[] {
 
 /** Whether two page lists grant the same, read the way the matrix reads them. */
 export const samePermissions = (
-  a: readonly PagePermission[] | undefined,
-  b: readonly PagePermission[] | undefined
-): boolean => changedCells(toLevels(a ?? []), toLevels(b ?? [])).length === 0;
+  a: readonly PagePermission[] = [],
+  b: readonly PagePermission[] = []
+): boolean => changedCells(toLevels(a), toLevels(b)).length === 0;
 
 /**
  * Whether the signed-in user may grant `level` on a cell: they must hold the
  * action it confers, where holding an all-records action covers its
  * own-records variant (`actorHoldsAction`, the rule the server applies).
  */
-export function canGrant(
+function holdsGrant(
   grants: ActorPermissions,
   page: DashboardPage,
   verb: Verb,
@@ -268,6 +312,24 @@ export function canGrant(
   return (
     getAvailablePermissions(page).includes(action) &&
     actorHoldsAction(grants[page], action)
+  );
+}
+
+/** And the cell another page must grant alongside it. */
+export function canGrant(
+  grants: ActorPermissions,
+  page: DashboardPage,
+  verb: Verb,
+  level: Level
+): boolean {
+  return (
+    holdsGrant(grants, page, verb, level) &&
+    CROSS_PAGE.every(
+      ({ grant, requires }) =>
+        !isCell(grant, page, verb) ||
+        level < grant.level ||
+        canGrant(grants, requires.page, requires.verb, requires.level)
+    )
   );
 }
 
@@ -326,7 +388,14 @@ export function relationTo(
   page: DashboardPage,
   verb: Verb
 ): Relation | null {
-  if (!active || active.page !== page) return null;
+  if (!active) return null;
+  for (const { grant, requires } of CROSS_PAGE) {
+    if (isCell(grant, active.page, active.verb) && isCell(requires, page, verb))
+      return 'prerequisite';
+    if (isCell(requires, active.page, active.verb) && isCell(grant, page, verb))
+      return 'dependent';
+  }
+  if (active.page !== page) return null;
   if (active.verb === verb) return 'self';
   const { requires, neededBy } = relations(page, active.verb);
   if (requires.includes(verb)) return 'prerequisite';
@@ -335,6 +404,17 @@ export function relationTo(
 }
 
 export function prerequisiteText(page: DashboardPage, verb: Verb): string {
+  const elsewhere = CROSS_PAGE.flatMap(({ grant, requires }) => {
+    if (isCell(grant, page, verb))
+      return MSG_PERM_REQUIRES_ELSEWHERE(elsewhereLabel(requires));
+    if (isCell(requires, page, verb))
+      return MSG_PERM_NEEDED_ELSEWHERE(elsewhereLabel(grant));
+    return [];
+  });
+  return [pagePrerequisiteText(page, verb), ...elsewhere].join(' ');
+}
+
+function pagePrerequisiteText(page: DashboardPage, verb: Verb): string {
   const def = cellDef(page, verb);
   if (!def) return MSG_PERM_NOT_OFFERED;
   if (verb === 'create') return MSG_PERM_PREREQUISITES.create;
@@ -374,6 +454,8 @@ export interface CellChange {
   levels: Levels;
   /** What changed besides the cell asked for, in sentences. */
   notes: string[];
+  /** Those of `notes` about another page, which a bulk change reports too. */
+  elsewhere: string[];
   /** Why the change was refused. */
   reason?: string;
 }
@@ -391,27 +473,16 @@ export function setCell(
   grants: ActorPermissions
 ): CellChange {
   const def = cellDef(page, verb);
-  if (!def)
-    return {
-      ok: false,
-      changed: false,
-      levels,
-      notes: [],
-      reason: MSG_PERM_NOT_OFFERED,
-    };
+  if (!def) return refused(levels, MSG_PERM_NOT_OFFERED);
   const target = normalize(def, level);
   const current = levelOf(levels, page, verb);
   if (target === current)
-    return { ok: true, changed: false, levels, notes: [] };
-  if (target > current && !canGrant(grants, page, verb, target)) {
-    return {
-      ok: false,
-      changed: false,
+    return { ok: true, changed: false, levels, notes: [], elsewhere: [] };
+  if (target > current && !holdsGrant(grants, page, verb, target))
+    return refused(
       levels,
-      notes: [],
-      reason: MSG_PERM_OPTION_LOCKED(actionLabelAt(page, verb, target)),
-    };
-  }
+      MSG_PERM_OPTION_LOCKED(actionLabelAt(page, verb, target))
+    );
 
   let next = withLevel(levels, page, verb, target);
   const notes: string[] = [];
@@ -454,18 +525,14 @@ export function setCell(
   } else if (verb !== 'view' && target > 0) {
     const need = requiredView(page, verb, target);
     if (levelOf(next, page, 'view') < need) {
-      if (!canGrant(grants, page, 'view', need)) {
-        return {
-          ok: false,
-          changed: false,
+      if (!canGrant(grants, page, 'view', need))
+        return refused(
           levels,
-          notes: [],
-          reason: MSG_PERM_VIEW_LOCKED(
+          MSG_PERM_VIEW_LOCKED(
             actionLabelAt(page, verb, target),
             actionLabelAt(page, 'view', need)
-          ),
-        };
-      }
+          )
+        );
       next = withLevel(next, page, 'view', need);
       notes.push(
         MSG_PERM_VIEW_RAISED(
@@ -476,8 +543,73 @@ export function setCell(
       );
     }
   }
-  return { ok: true, changed: true, levels: next, notes };
+
+  const elsewhere: string[] = [];
+  for (const { grant, requires } of CROSS_PAGE) {
+    if (
+      isCell(grant, page, verb) &&
+      target >= grant.level &&
+      current < grant.level &&
+      levelOf(next, requires.page, requires.verb) < requires.level
+    ) {
+      const raised = setCell(
+        next,
+        requires.page,
+        requires.verb,
+        requires.level,
+        grants
+      );
+      if (!raised.ok)
+        return refused(
+          levels,
+          MSG_PERM_ELSEWHERE_LOCKED(
+            actionLabelAt(page, verb, target),
+            elsewhereLabel(requires)
+          )
+        );
+      next = raised.levels;
+      elsewhere.push(
+        MSG_PERM_ELSEWHERE_RAISED(
+          elsewhereLabel(requires),
+          elsewhereLabel(grant)
+        ),
+        ...raised.notes
+      );
+    }
+    const held = levelOf(next, grant.page, grant.verb);
+    if (
+      !isCell(requires, page, verb) ||
+      target >= requires.level ||
+      current < requires.level ||
+      held < grant.level
+    )
+      continue;
+    const kept =
+      [...(cellDef(grant.page, grant.verb)?.levels ?? [])]
+        .reverse()
+        .find((l) => l < grant.level) ?? 0;
+    const dropped = setCell(next, grant.page, grant.verb, kept, grants);
+    next = dropped.levels;
+    elsewhere.push(
+      MSG_PERM_ELSEWHERE_REVOKED(
+        elsewhereLabel({ ...grant, level: held }),
+        elsewhereLabel(requires)
+      ),
+      ...dropped.notes
+    );
+  }
+  notes.push(...elsewhere);
+  return { ok: true, changed: true, levels: next, notes, elsewhere };
 }
+
+const refused = (levels: Levels, reason: string): CellChange => ({
+  ok: false,
+  changed: false,
+  levels,
+  notes: [],
+  elsewhere: [],
+  reason,
+});
 
 /**
  * The next level when cycling by `direction`, skipping raises the user may
@@ -566,22 +698,28 @@ export function applyRow(
 ): BulkChange {
   let next = levels;
   const skipped: string[] = [];
+  const elsewhere: string[] = [];
   const verbs = PAGE_VERBS[page];
+  const apply = (verb: Verb, level: Level) => {
+    const result = setCell(next, page, verb, level, grants);
+    next = result.levels;
+    elsewhere.push(...result.elsewhere);
+  };
   if (mode === 'grant') {
     for (const verb of verbs) {
       const target = maxGrant(grants, page, verb);
-      if (target > levelOf(next, page, verb))
-        next = setCell(next, page, verb, target, grants).levels;
+      if (target > levelOf(next, page, verb)) apply(verb, target);
       if (target < 2 && levelOf(next, page, verb) < 2)
         skipped.push(actionLabelAt(page, verb, 2));
     }
   } else {
     // Dependents first, so clearing view reports nothing it took along.
-    for (const verb of [...verbs].reverse())
-      next = setCell(next, page, verb, 0, grants).levels;
+    for (const verb of [...verbs].reverse()) apply(verb, 0);
   }
 
-  const changed = changedCells(levels, next).length;
+  const changed = changedCells(levels, next).filter(
+    (cell) => cell.page === page
+  ).length;
   const pageLabel = DASHBOARD_PAGE_LABELS[page];
   const notes: string[] = [];
   if (changed > 0) {
@@ -591,9 +729,14 @@ export function applyRow(
         : MSG_PERM_ROW_CLEARED(pageLabel, changed)
     );
   }
+  notes.push(...elsewhere);
   if (mode === 'grant' && skipped.length > 0)
     notes.push(MSG_PERM_NOT_GRANTED(skipped));
-  return { levels: next, notes, changed: changed > 0 };
+  return {
+    levels: next,
+    notes,
+    changed: changedCells(levels, next).length > 0,
+  };
 }
 
 /** One level for a verb on every page that offers it, as far as the user may. */
@@ -625,8 +768,11 @@ export function applyColumn(
         skipped.push(
           MSG_PERM_NOT_GRANTED_ON(pageLabel, actionLabelAt(page, verb, level))
         );
-      if (allowed > current)
-        next = setCell(next, page, verb, allowed, grants).levels;
+      if (allowed > current) {
+        const result = setCell(next, page, verb, allowed, grants);
+        next = result.levels;
+        extra.push(...result.elsewhere);
+      }
     } else if (level < current) {
       const result = setCell(next, page, verb, level, grants);
       next = result.levels;

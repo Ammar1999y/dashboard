@@ -128,7 +128,7 @@ const DragLabel = ({ label }: { label: string }) => (
 
 const TableFrameInner = <TData extends RowData>({
   columns,
-  data,
+  data = NO_ROWS,
   pageCount,
   isLoading,
   isPlaceholderData = false,
@@ -149,7 +149,7 @@ const TableFrameInner = <TData extends RowData>({
     columnRules,
     tableWidth,
     allColumns,
-  } = useTableInstance(columns, data ?? NO_ROWS);
+  } = useTableInstance(columns, data);
   const columnLabels = useMemo(
     () =>
       new Map(
@@ -166,6 +166,7 @@ const TableFrameInner = <TData extends RowData>({
     handleDragCancel,
   } = useColumnDnd(columnLabels);
   const tableId = useId();
+  const tableStyle = useMemo(() => ({ minWidth: tableWidth }), [tableWidth]);
 
   useImperativeHandle(ref, () => ({ table, store }), [table, store]);
   // Restarted for each table the store binds: a navigation within the route
@@ -225,6 +226,9 @@ const TableFrameInner = <TData extends RowData>({
           className='relative max-h-[70vh] w-full overflow-x-auto rounded-md text-sm'
         >
           <ColumnRules tableId={tableId} rules={columnRules} />
+          {/* At least the container's width, so growing columns fill it.
+              Clipped: content spilling past it would let the container
+              scroll while columns grow, and pin offsets assume they don't. */}
           <div
             role='table'
             aria-label={label}
@@ -232,7 +236,8 @@ const TableFrameInner = <TData extends RowData>({
             aria-busy={isLoading || isPlaceholderData}
             data-slot='table'
             data-table-id={tableId}
-            style={{ width: tableWidth }}
+            className='w-full overflow-x-clip'
+            style={tableStyle}
           >
             {/* z-20: above pinned body cells, which `styles/table.css` gives
                 z-index 10 so they cover the columns scrolling under them. */}

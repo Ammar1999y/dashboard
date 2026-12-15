@@ -407,6 +407,167 @@ describe('GET /api/dash/roles', () => {
   });
 });
 
+interface ListedRow {
+  id: string;
+  canEdit: boolean;
+  canDelete: boolean;
+  usersCount?: number;
+}
+
+async function listed(
+  session: SignedInSession,
+  path: '/api/dash/users' | '/api/dash/permissions'
+): Promise<Map<string, ListedRow>> {
+  const response = await app.handle(
+    authedRequest(session, `${path}?perPage=100`)
+  );
+  expect(response.status).toBe(HTTP_STATUS.OK);
+  const { data } = (await response.json()) as { data: ListedRow[] };
+  return new Map(data.map((row) => [row.id, row]));
+}
+
+const flags = (row: ListedRow | undefined) =>
+  row && { canEdit: row.canEdit, canDelete: row.canDelete };
+
+describe('what each listed user offers', () => {
+  test('own-scope writes, coverage per role, custom roles apart, never yourself', async () => {
+    const actor = await signedInUser({
+      permissions: {
+        users: { view: true, editOwn: true, deleteOwn: true },
+      },
+    });
+    const covered = { users: { view: true } };
+    // `users.delete` is a grant the actor lacks.
+    const uncovered = { users: { view: true, delete: true } };
+    const mine = await seedUser({ permissions: covered });
+    const theirs = await seedUser({ permissions: covered });
+    const mineAbove = await seedUser({ permissions: uncovered });
+    const customWithin = await seedUser({
+      roleScope: ROLE_SCOPE.CUSTOM,
+      permissions: covered,
+    });
+    const customAbove = await seedUser({
+      roleScope: ROLE_SCOPE.CUSTOM,
+      permissions: uncovered,
+    });
+    await db
+      .update(users)
+      .set({ createdBy: actor.user.userId })
+      .where(
+        inArray(
+          users.id,
+          [mine, mineAbove, customWithin, customAbove].map((u) => u.userId)
+        )
+      );
+    await db
+      .update(users)
+      .set({ createdBy: fx().admin.user.userId })
+      .where(eq(users.id, theirs.userId));
+
+    const rows = await listed(actor, '/api/dash/users');
+    const both = { canEdit: true, canDelete: true };
+    const neither = { canEdit: false, canDelete: false };
+    expect(flags(rows.get(mine.userId))).toEqual(both);
+    expect(flags(rows.get(theirs.userId))).toEqual(neither);
+    expect(flags(rows.get(mineAbove.userId))).toEqual(neither);
+    expect(flags(rows.get(customWithin.userId))).toEqual(both);
+    expect(flags(rows.get(customAbove.userId))).toEqual(neither);
+    expect(flags(rows.get(actor.user.userId))).toEqual(neither);
+
+    // A row flagged off is one the write refuses, and one flagged on it accepts.
+    const remove = (userId: string) =>
+      app.handle(
+        authedRequest(actor, `/api/dash/users/${userId}`, { method: 'DELETE' })
+      );
+    const refused = await remove(theirs.userId);
+    // Out of an own-scoped write, the record answers as absent.
+    expect(refused.status).toBe(HTTP_STATUS.NOT_FOUND);
+    const accepted = await remove(mine.userId);
+    expect(accepted.ok).toBe(true);
+    const kept = await db
+      .select({ id: users.id, deletedAt: users.deletedAt })
+      .from(users)
+      .where(inArray(users.id, [theirs.userId, mine.userId]));
+    const deletedAt = new Map(kept.map((row) => [row.id, row.deletedAt]));
+    expect(deletedAt.get(theirs.userId)).toBeNull();
+    expect(deletedAt.get(mine.userId)).toBeInstanceOf(Date);
+  });
+
+  test('edit and delete are judged apart, and your own account is never offered', async () => {
+    const actor = await signedInUser({
+      permissions: { users: { view: true, edit: true, deleteOwn: true } },
+    });
+    const covered = { users: { view: true } };
+    const mine = await seedUser({ permissions: covered });
+    const theirs = await seedUser({ permissions: covered });
+    await db
+      .update(users)
+      .set({ createdBy: actor.user.userId })
+      .where(inArray(users.id, [mine.userId, actor.user.userId]));
+    await db
+      .update(users)
+      .set({ createdBy: fx().admin.user.userId })
+      .where(eq(users.id, theirs.userId));
+
+    const rows = await listed(actor, '/api/dash/users');
+    expect(flags(rows.get(mine.userId))).toEqual({
+      canEdit: true,
+      canDelete: true,
+    });
+    expect(flags(rows.get(theirs.userId))).toEqual({
+      canEdit: true,
+      canDelete: false,
+    });
+    // Created by the actor and within its grants: only being its own excludes it.
+    expect(flags(rows.get(actor.user.userId))).toEqual({
+      canEdit: false,
+      canDelete: false,
+    });
+  });
+});
+
+describe('what each listed role offers', () => {
+  test('a covered role with members stays deletable; an uncovered one and your own are not', async () => {
+    const actor = await signedInUser({
+      permissions: {
+        users: { view: true },
+        permissions: { view: true, edit: true, delete: true },
+      },
+    });
+    const within = await seedUser({ permissions: { users: { view: true } } });
+    const above = await seedUser({
+      permissions: { users: { view: true, delete: true } },
+    });
+
+    const rows = await listed(actor, '/api/dash/permissions');
+    expect(rows.get(within.roleId)).toMatchObject({
+      canEdit: true,
+      canDelete: true,
+      usersCount: 1,
+    });
+    expect(flags(rows.get(above.roleId))).toEqual({
+      canEdit: false,
+      canDelete: false,
+    });
+    expect(flags(rows.get(actor.user.roleId))).toEqual({
+      canEdit: false,
+      canDelete: false,
+    });
+  });
+
+  test('a viewer is offered no write on any row', async () => {
+    const viewer = await signedInUser({
+      permissions: { users: { view: true }, permissions: { view: true } },
+    });
+    for (const path of ['/api/dash/users', '/api/dash/permissions'] as const) {
+      const byId = await listed(viewer, path);
+      const rows = byId.values().toArray();
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.some((row) => row.canEdit || row.canDelete)).toBe(false);
+    }
+  });
+});
+
 /** Resolves once `count` other backends wait on a row lock. */
 async function waitForLockWaiters(count: number): Promise<void> {
   const deadline = performance.now() + 5000;

@@ -20,6 +20,7 @@ import { formatBytes } from '@/utils/format-bytes';
 
 import { Icon } from '@/components/ui/icon';
 
+import { useMedia } from './context';
 import { useItems } from './items';
 import { useResults } from './results';
 import { currentFolder, isResults, useBrowser } from './store';
@@ -96,6 +97,7 @@ const Selected = memo(() => {
 Selected.displayName = 'Selected';
 
 const UploadIndicator = memo(() => {
+  const { canCreate } = useMedia().access;
   const { total, done, failed, settled, active, open } = useUploads(
     useShallow((s) => ({
       total: s.items.length,
@@ -115,6 +117,9 @@ const UploadIndicator = memo(() => {
     () => ({ width: `${percent}%` }) as CSSProperties,
     [percent]
   );
+
+  // A queue left from before a change of grant is still shown, to be cleared.
+  if (total === 0 && !canCreate) return null;
 
   let content;
   if (total === 0)

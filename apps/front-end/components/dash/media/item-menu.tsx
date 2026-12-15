@@ -1,11 +1,12 @@
 import type { CommandState } from './commands';
+import type { MenuEntries } from './menu-entries';
 import type { View } from './store';
 import type { SortId } from '@/lib/media/listing';
 import type { CSSProperties } from 'react';
 
-import { memo, useCallback, useMemo } from 'react';
+import { Fragment, memo, useCallback, useMemo } from 'react';
 
-import { MSG_ITEMS_SELECTED, MSG_PASTE_INTO } from '@/constants/messages';
+import { MSG_ITEMS_SELECTED } from '@/constants/messages';
 
 import { useHeldWhileClosed } from '@/hooks/use-held-while-closed';
 import {
@@ -24,28 +25,24 @@ import {
 import { Icon } from '@/components/ui/icon';
 import { Kbd } from '@/components/ui/kbd';
 
-import { askForFoldersOnly } from './ask';
 import { command, SORT_LABELS, useCommandState } from './commands';
 import { useMedia } from './context';
+import { folderEntries, selectionEntries } from './menu-entries';
 import { closeMenu, useItemMenu } from './menu-store';
 import { setSort, setView } from './navigation';
-import { pasteInto } from './operations';
 import { useBrowser } from './store';
 
 interface EntryProps {
   id: string;
   state: CommandState;
-  /** Left out, rather than shown disabled, when it does not apply. */
-  onlyIfOffered?: boolean;
   label?: string;
 }
 
-const CommandItem = memo(({ id, state, onlyIfOffered, label }: EntryProps) => {
+const CommandItem = memo(({ id, state, label }: EntryProps) => {
   const ctx = useMedia();
   const cmd = command(id);
   const offered = cmd.enabled(state);
   const run = useCallback(() => cmd.run(ctx, state), [cmd, ctx, state]);
-  if (!offered && onlyIfOffered) return null;
   return (
     <DropdownMenuItem
       disabled={!offered}
@@ -63,73 +60,40 @@ const CommandItem = memo(({ id, state, onlyIfOffered, label }: EntryProps) => {
 
 CommandItem.displayName = 'CommandItem';
 
-const PasteIntoFolder = memo(({ state }: { state: CommandState }) => {
-  const ctx = useMedia();
-  const [item] = state.items;
-  const folder = item?.kind === 'folder' ? item.folder : undefined;
-  const run = useCallback(() => {
-    if (folder) void pasteInto(ctx, folder.id, askForFoldersOnly);
-  }, [ctx, folder]);
-  if (!folder || !state.clip || state.clip.busy) return null;
-  return (
-    <DropdownMenuItem onSelect={run}>
-      <Icon icon='lucide:clipboard-paste' />
-      <span className='min-w-0 flex-1 truncate'>
-        {MSG_PASTE_INTO(folder.name)}
-      </span>
-    </DropdownMenuItem>
-  );
-});
+interface MenuGroupsProps {
+  entries: MenuEntries;
+  state: CommandState;
+}
 
-PasteIntoFolder.displayName = 'PasteIntoFolder';
+/** A menu's commands, with a separator between groups. */
+export const MenuGroups = memo(({ entries, state }: MenuGroupsProps) =>
+  entries(state).map((group, index) => (
+    <Fragment key={group[0]?.id}>
+      {index > 0 && <DropdownMenuSeparator />}
+      {group.map((entry) => (
+        <CommandItem
+          key={entry.id}
+          id={entry.id}
+          state={state}
+          label={entry.label}
+        />
+      ))}
+    </Fragment>
+  ))
+);
 
-const ItemEntries = memo(({ state }: { state: CommandState }) => {
-  const [only] = state.items;
-  if (state.items.length === 1 && only?.kind === 'folder')
-    return (
-      <>
-        <CommandItem id='open' state={state} />
-        <CommandItem id='uploadhere' state={state} />
-        <DropdownMenuSeparator />
-        <CommandItem id='rename' state={state} />
-        <CommandItem id='cut' state={state} />
-        <PasteIntoFolder state={state} />
-        <DropdownMenuSeparator />
-        <CommandItem id='delete' state={state} />
-      </>
-    );
-  if (state.items.length === 1)
-    return (
-      <>
-        <CommandItem id='preview' state={state} />
-        <CommandItem id='pdfpreview' state={state} onlyIfOffered />
-        <CommandItem id='download' state={state} />
-        <CommandItem id='copylink' state={state} />
-        <CommandItem id='publish' state={state} onlyIfOffered />
-        <CommandItem id='unpublish' state={state} onlyIfOffered />
-        <DropdownMenuSeparator />
-        <CommandItem id='rename' state={state} />
-        <CommandItem id='cut' state={state} />
-        <CommandItem id='showin' state={state} onlyIfOffered />
-        <DropdownMenuSeparator />
-        <CommandItem id='delete' state={state} />
-      </>
-    );
-  return (
-    <>
+MenuGroups.displayName = 'MenuGroups';
+
+const ItemEntries = memo(({ state }: { state: CommandState }) => (
+  <>
+    {state.items.length > 1 && (
       <DropdownMenuLabel className='text-xs font-normal text-muted-foreground'>
         {MSG_ITEMS_SELECTED(state.items.length)}
       </DropdownMenuLabel>
-      {state.files > 0 && <CommandItem id='preview' state={state} />}
-      {state.files > 0 && state.folders === 0 && (
-        <CommandItem id='download' state={state} />
-      )}
-      <CommandItem id='cut' state={state} />
-      <DropdownMenuSeparator />
-      <CommandItem id='delete' state={state} />
-    </>
-  );
-});
+    )}
+    <MenuGroups entries={selectionEntries} state={state} />
+  </>
+));
 
 ItemEntries.displayName = 'ItemEntries';
 
@@ -201,12 +165,7 @@ ViewChoices.displayName = 'ViewChoices';
 
 const FolderEntries = memo(({ state }: { state: CommandState }) => (
   <>
-    <CommandItem id='paste' state={state} onlyIfOffered />
-    <CommandItem id='newfolder' state={state} />
-    <CommandItem id='upload' state={state} />
-    <CommandItem id='uploadfolder' state={state} />
-    <DropdownMenuSeparator />
-    <CommandItem id='selectall' state={state} />
+    <MenuGroups entries={folderEntries} state={state} />
     <DropdownMenuSeparator />
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>

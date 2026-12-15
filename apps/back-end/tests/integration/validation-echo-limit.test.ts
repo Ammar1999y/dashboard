@@ -11,7 +11,6 @@ import { app } from '@/app';
 
 import { HTTP_STATUS } from '@app/shared/http-status';
 import { MSG_INVALID_FILTER } from '@app/shared/messages/data-table';
-import { DEFAULT_PREFERENCES } from '@app/shared/validation/preferences';
 import { issueCodeMessage } from '@app/shared/validation/rules';
 
 import { resetTables } from '../helpers/database';
@@ -57,11 +56,11 @@ describe.each(['development', 'production'])('NODE_ENV=%s', (nodeEnv) => {
   ] as const)('%s', (_label, keys) => {
     test('a strict body otherwise valid answers its 422', async () => {
       await expectError(
-        await send(nodeEnv, '/api/dash/users/me/preferences', {
+        await send(nodeEnv, '/api/dash/users/me', {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
-            ...DEFAULT_PREFERENCES,
+            name: 'Echo Limit',
             ...Object.fromEntries(keys.map((k) => [k, 1])),
           }),
         }),

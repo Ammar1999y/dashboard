@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { THEME_LAYOUTS } from '@app/shared/validation/preferences';
+
+const THEME_LAYOUTS = ['vertical', 'horizontal', 'mini'] as const;
 
 export type ThemeLayout = (typeof THEME_LAYOUTS)[number];
 

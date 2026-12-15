@@ -17,7 +17,7 @@ Read this before changing anything here, or anything it depends on outside this 
 />
 ```
 
-Build columns from the presets in `index.ts` (`textColumn`, `statusColumn`, `dateColumn`, `actionsColumn`) and the actions column from `rowActionsColumn` in `components/dash/shared/row-actions.tsx`. A hand-written column is a TanStack `ColumnDef<DataTableFeatures, TData>`; its table options live on `meta` (`column-meta.ts`). The header defaults to `meta.label`.
+Build columns from the presets in `index.ts` (`textColumn`, `statusColumn`, `dateColumn`, `actionsColumn`) and the actions column from `rowActionsColumn` in `components/dash/shared/row-actions.tsx`. A table with other row actions builds its column with `rowActionBarColumn` (`row-action-bar.tsx`): each action declares a priority, the primary ones stay in the row up to `MAX_ROW_BUTTONS`, the rest go under «المزيد», and the column is as wide as the buttons a row can show (`actionsColumnWidth`). A hand-written column is a TanStack `ColumnDef<DataTableFeatures, TData>`; its table options live on `meta` (`column-meta.ts`). The header defaults to `meta.label`.
 
 `defaultSort` falls back to `createdAt` descending when that column exists, and `defaultPinning` falls back to the `actions` column pinned to the end.
 
@@ -33,7 +33,7 @@ There are two stores, and they own different things:
 - `DataTable` picks the data source by its entry: the server one for a paged entry, or `queryRows` over the whole list (`lib/data-table/query.ts`, which the mocks use too). It then renders `DataTableView`.
 - `DataTableView` creates the column store and renders the frame.
 - `hooks/use-table-instance.ts` is the only place `useTable` is called, with the features in `features.ts`. TanStack does no paging, sorting or filtering here (`manual*`, and no row-model slots): rows arrive ready, and TanStack only lays out columns.
-- Column changes go through the store actions (`useColumnActions()`): `setVisible`, `pin`, `move`, `drop`, `resetSize`, `reset`. TanStack's resize handler writes through `onColumnSizingChange`, which is the same store.
+- Column changes go through the store actions (`useColumnActions()`): `setVisible`, `pin`, `move`, `drop`, `resetSize`, `reset`. A resize drag (`hooks/use-column-resize.ts`) writes through `setColumnSizing`, as does TanStack's `table.setColumnSizing` through `onColumnSizingChange`.
 
 The URL store is bound to one visit (the route, the history entry the table mounted on, and Next's `asPath`), so a route holds **one** `DataTable`, and every visit, Back to an earlier one included, starts from its own URL.
 
@@ -49,13 +49,25 @@ The URL holds the query in the keys `@app/shared` names (`DATA_TABLE_PARAMS`); `
 | `hooks/use-column-dnd.ts`                                   | header drag-and-drop sensors and handlers                                    |
 | `components/header*.tsx`                                    | header row, header cell (sort, filter, resize, drag), column menu            |
 | `components/body.tsx`                                       | rows and cells with their memo comparators; skeleton, error and empty states |
-| `components/column-rules.tsx`                               | one `<style>` per column: width, visibility, pin offset                      |
+| `components/column-rules.tsx`                               | one `<style>` per column: width, growth, visibility, pin offset              |
+| `hooks/use-column-resize.ts`, `utils/fill.ts`               | the resize drag; which columns grow, and the drag's width                    |
 | `components/table-elements.tsx`                             | `TableRow`, `TableCell`, `cellAttributes`                                    |
 | `store/`                                                    | column store, its React context, `localStorage` load and save                |
 | `view-options.tsx`                                          | the "العرض" popover: show/hide, reorder, reset                               |
 | `filters/`                                                  | search box and its draft, filter and sort lists, column filter popover       |
 | `column-presets.tsx`, `column-header.tsx`, `column-meta.ts` | column helpers, default header, the `meta` type                              |
 | `features.ts`                                               | the TanStack features every table registers                                  |
+
+## Filling the width
+
+The table is at least as wide as its container. When its columns need less, the room left over is split equally among the **growing** columns and added on top of their widths; when they need more, every column keeps its width and the container scrolls.
+
+- **A column grows unless the user chose its width** (it has an entry in `columnSizing`) or its `meta.grow` is `false` (the actions column). No other state says so: a reset size (double-click on the handle, «إعادة الحجم التلقائي», «إعادة ضبط الاعمدة») makes the column grow again.
+- **The split is CSS, not state.** Each column's rule is `width:Npx;flex:1 0 auto` (or `0 0 auto`), and the table has `min-width` = the sum of the widths. A window or sidebar change is pure layout: no store write and no render, and the extra is never saved, so a layout made on a wide screen does not carry its extra to a narrow one.
+- **Nothing grows:** the room left over opens before the first end-pinned column (its rule has `margin-inline-start:auto`), so the actions column stays at the table's end. Growing a width the user chose would tie it to the screen again.
+- **A drag starts from the rendered width,** not the column's own, so a growing column does not jump on the first move, and only a move gives the column a width of its own: a click changes nothing. The width is chosen so the handle stays under the pointer (`resizedWidth`): growing columns on both sides give up or take the difference, so the column can change by more than the pointer moved. The width follows the pointer instead where the edge's place on screen is not its place in the row: with no growing column after it (its end is anchored to the table's end until the table overflows), in a scrolled container (the browser clamps the scroll as the table narrows), and for an end-pinned column (held by `sticky`). TanStack's own handler can't do this: it starts from the stored width. A reset, hide, move or another width written mid-drag ends the drag rather than being overwritten by it.
+- **Saved widths carry a `version`.** A layout saved without one comes from TanStack's handler, which could store more than the 800px a column then showed; it loads clamped to 800. Nothing caps a width now, since a growing column can render wider than any cap and would snap to it on the first move.
+- **Pin offsets are computed from the columns' own widths** and stay right: a column grows only while the table fits its container, and sticky positions take effect only when it scrolls. The table clips its horizontal overflow so that content spilling out of a cell cannot make it scroll while columns grow.
 
 ## Rules that keep the UI in sync
 
@@ -74,13 +86,14 @@ Measured in a production build at 100 rows, the most a page can show.
 2. **The rules stay in column definition order.** Reordering `<style>` elements makes the browser restyle everything.
 3. **Hidden columns keep their body cells, with `display:none`.** Removing a DOM node restyles the rest of its row: the app's global Tailwind `space-*` utilities are sibling selectors (`… > :not([hidden]) ~ …`). Keeping the cells makes hide and show a single rule change, with no row re-rendered. The header does drop the hidden column's cell, because TanStack builds headers only for visible columns.
 4. **Moving a column reorders the DOM, on purpose.** CSS `order` would avoid re-rendering rows, but Tab order and screen readers would then follow the original column order instead of what's on screen. A move re-renders each row (a map over memoized cells), about 3–5 ms at 100 rows.
-5. **A resize re-renders only the frame and that column's rule.** Nothing that depends on sizes may reach a header or body cell as a prop.
+5. **A resize re-renders only the frame and that column's rule,** plus the offset rule of each pinned column after it on the same side. Nothing that depends on sizes may reach a header or body cell as a prop. The browser still lays out the other growing columns, which is layout work, not a React render: measure it separately in the 100-row profile.
 
 Expected renders per action; the lab's report shows them per event:
 
 | Action                         | Renders                                      |
 | ------------------------------ | -------------------------------------------- |
 | resize                         | the frame, one `DataTableColumnRule`         |
+| container width changes        | nothing                                      |
 | hide / show an unpinned column | the frame, the header, one rule; **no rows** |
 | move                           | the header, every row; no cells              |
 | pin / unpin                    | the header, every row, that column's cells   |
@@ -103,6 +116,7 @@ Type-checking proves only that shapes line up. Use the lab at `/dev/data-table-l
 
 - **What it runs:** it mounts `DataTableView` over a fake server, then drives it like a user: header menus, the view-options popover, real pointer drags, resize handles, filters, pagination, remounts.
 - **What it checks:** after every step it compares the DOM with the table's state: header order, cell order and values, widths, pin offsets and edges, the column rules, pagination and saved layout. It also counts which components rendered.
+- **What it sets up:** the "Fill" group sets the lab's width itself (1400px with columns hidden to fill, 700px to overflow), since whether the default columns fill depends on the screen.
 - **How to run it:** press **Run all scenarios**; every event must report `ok`. For performance work, compare the "Scale — 100 rows" group before and after the change.
 
 Measure performance on a profiling production build, not in `next dev`:

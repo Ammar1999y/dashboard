@@ -653,6 +653,7 @@ function conversionCause(elements: readonly Element[]): string | null {
 }
 
 const CSS_ESCAPE = /\\(?:([0-9a-f]{1,6})[ \t\n\f\r]?|([\s\S]))/gi;
+const REPLACEMENT_CHARACTER = '\u{FFFD}';
 
 function decodeCssEscapes(value: string): string {
   return value.replaceAll(
@@ -662,7 +663,7 @@ function decodeCssEscapes(value: string): string {
       const code = Number.parseInt(hex, 16);
       // Null, surrogates and out-of-range are what a CSS parser replaces.
       return !code || (code >= 0xd8_00 && code <= 0xdf_ff) || code > 0x10_ff_ff
-        ? '\u{FFFD}'
+        ? REPLACEMENT_CHARACTER
         : String.fromCodePoint(code);
     }
   );
@@ -1250,7 +1251,8 @@ export function sanitizeSvg(
         'requires-conversion'
       );
 
-    const root = singleSvgRoot(fragment);
+    // `null` when the sanitizer could not parse its input.
+    const root = fragment && singleSvgRoot(fragment);
     if (!root) return rejected('sanitizer returned no single <svg> root');
 
     const sanitized = xmlSerializer.serializeToString(root);

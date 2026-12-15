@@ -21,7 +21,6 @@ import {
 } from '@app/shared/api/wire';
 import { MSG_FETCHED } from '@app/shared/messages/common';
 import { isChannelEnabled } from '@app/shared/validation/otp';
-import { DEFAULT_PREFERENCES } from '@app/shared/validation/preferences';
 
 import { isJsonSchema } from '@/lib/http/openapi/json-schema';
 import { generateUuidV7 } from '@/lib/id';
@@ -291,7 +290,6 @@ const BODIES: Record<string, readonly unknown[]> = {
   'POST /api/dash/users/me/change-phone/verify': [
     { newPhoneNumber: PHONE, channel: 'sms', code: CODE },
   ],
-  'PUT /api/dash/users/me/preferences': [DEFAULT_PREFERENCES],
   'DELETE /api/dash/users/:id/sessions': [
     { sessionIds: [SENT_ID] },
     { revokeAll: true },
@@ -367,6 +365,8 @@ const DATA: Record<string, readonly unknown[]> = {
         createdAt: AT,
         updatedAt: AT,
         usersCount: 3,
+        canEdit: true,
+        canDelete: false,
       },
     ],
   ],
@@ -395,11 +395,6 @@ const DATA: Record<string, readonly unknown[]> = {
     { otpSent: true },
   ],
   'POST /api/dash/users/me/change-phone/verify': [{ verified: true }],
-  'GET /api/dash/users/me/preferences': [
-    { preferences: DEFAULT_PREFERENCES, updatedAt: null },
-    { preferences: DEFAULT_PREFERENCES, updatedAt: AT },
-  ],
-  'PUT /api/dash/users/me/preferences': [UNCHANGED],
   'GET /api/dash/users': [
     [
       {
@@ -411,6 +406,8 @@ const DATA: Record<string, readonly unknown[]> = {
         role: ROLE,
         createdAt: AT,
         updatedAt: AT,
+        canEdit: false,
+        canDelete: true,
       },
     ],
   ],
@@ -658,12 +655,20 @@ const FIXTURES = new Map<string, readonly unknown[]>([
   ['GET /api/health/storage query', [{ deep: '1' }]],
   [
     'GET /api/health/storage success',
-    [{ status: 'ok', checks: HEALTH_CHECKS }],
+    [
+      { status: 'ok', checks: HEALTH_CHECKS },
+      // `RATE_LIMIT=off`: no SQLite store to check.
+      { status: 'ok', checks: { postgres: true } },
+    ],
   ],
   ['GET /api/health/storage 401', [{ status: 'unauthorized' }]],
   [
     'GET /api/health/storage 503',
-    [{ status: 'degraded', checks: HEALTH_CHECKS }, { status: 'error' }],
+    [
+      { status: 'degraded', checks: HEALTH_CHECKS },
+      { status: 'degraded', checks: { postgres: false } },
+      { status: 'error' },
+    ],
   ],
   [
     'GET /openapi.json success',

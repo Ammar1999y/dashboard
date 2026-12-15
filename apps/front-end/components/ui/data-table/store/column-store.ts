@@ -1,7 +1,6 @@
 import type {
   ColumnOrderState,
   ColumnPinningState,
-  columnResizingState,
   ColumnSizingState,
   ColumnVisibilityState,
   Updater,
@@ -28,7 +27,6 @@ export type MoveTarget = 'previous' | 'next' | 'first' | 'last';
 
 export interface ColumnActions {
   setColumnSizing: (updater: Updater<ColumnSizingState>) => void;
-  setColumnResizing: (updater: Updater<columnResizingState>) => void;
   setVisible: (columnId: string, visible: boolean) => void;
   showAll: () => void;
   pin: (columnId: string, side: PinSide | false) => void;
@@ -40,20 +38,10 @@ export interface ColumnActions {
 }
 
 export interface ColumnStoreState extends ColumnLayout {
-  columnResizing: columnResizingState;
   actions: ColumnActions;
 }
 
 export type ColumnStore = ReturnType<typeof createColumnStore>;
-
-const IDLE_RESIZING: columnResizingState = {
-  startOffset: null,
-  startSize: null,
-  deltaOffset: null,
-  deltaPercentage: null,
-  isResizingColumn: false,
-  columnSizingStart: [],
-};
 
 const SAVE_DELAY_MS = 500;
 
@@ -118,15 +106,10 @@ export function createColumnStore(
 ) {
   const store = createStore<ColumnStoreState>()((set, get) => ({
     ...defaults,
-    columnResizing: IDLE_RESIZING,
     actions: {
       setColumnSizing: (updater) =>
         set((s) => ({
           columnSizing: functionalUpdate(updater, s.columnSizing),
-        })),
-      setColumnResizing: (updater) =>
-        set((s) => ({
-          columnResizing: functionalUpdate(updater, s.columnResizing),
         })),
       setVisible: (columnId, visible) =>
         set((s) => ({

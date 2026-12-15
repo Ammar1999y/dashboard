@@ -66,7 +66,6 @@ import {
   rolePermissions,
   roles,
   sessions,
-  userPreferences,
   users,
   verifications,
 } from '@/db/schema';
@@ -76,7 +75,6 @@ import {
   DEFAULT_PAGE_PERMISSIONS,
   ROLE_SCOPE,
 } from '@app/shared/permissions/constants';
-import { DEFAULT_PREFERENCES } from '@app/shared/validation/preferences';
 
 import { auditLog } from '@/lib/audit';
 import { revokeOtherSessions } from '@/lib/auth/session/rotation';
@@ -437,7 +435,6 @@ describe('every jsonb column write lands as jsonb, asserted at the SQL level', (
       'audit_logs.old_data',
       'role_permissions.permissions',
       'sessions.metadata',
-      'user_preferences.ui',
     ]);
   });
 
@@ -463,21 +460,6 @@ describe('every jsonb column write lands as jsonb, asserted at the SQL level', (
     if (!row) throw new Error('the seeded role holds no permission rows');
 
     const kind = await jsonbTypeof('role_permissions', 'permissions', row.id);
-    expect(kind).toBe('object');
-    expect(kind).not.toBe('string');
-  });
-
-  test('user_preferences.ui — through the column mapper the route writes with', async () => {
-    const [row] = await db
-      .insert(userPreferences)
-      .values({
-        userId: seeded().roleMerge.userId,
-        ui: DEFAULT_PREFERENCES,
-      })
-      .returning({ id: userPreferences.id });
-    if (!row) throw new Error('preferences insert returned no row');
-
-    const kind = await jsonbTypeof('user_preferences', 'ui', row.id);
     expect(kind).toBe('object');
     expect(kind).not.toBe('string');
   });

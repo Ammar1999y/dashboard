@@ -50,8 +50,10 @@ function readFile(rel: string): string {
  * file whose only mention of `resetTables()` was a comment saying it is NOT
  * called counted as guarded.
  */
-function readCode(rel: string): string {
-  return stripComments(readFile(rel));
+function unguardedDbImport(source: string): boolean {
+  if (!source.includes('@/db')) return false;
+  const code = stripComments(source);
+  return IMPORTS_DB.test(code) && !REACHES_GUARD.test(code);
 }
 
 /**
@@ -156,15 +158,15 @@ describe('tests/ layout', () => {
    * using the real client, which is most of what an integration test is for.
    */
   test('every file that imports @/db directly reaches the ownership guard', () => {
-    const unguarded = everyFile
-      .filter((rel) => isTestFile(rel) && IMPORTS_DB.test(readCode(rel)))
-      .filter((rel) => !REACHES_GUARD.test(readCode(rel)));
+    const unguarded = everyFile.filter(
+      (rel) => isTestFile(rel) && unguardedDbImport(readFile(rel))
+    );
 
     expect(
       unguarded,
       'these files hold the real client and can write without asserting the harness owns the database'
     ).toEqual([]);
-  });
+  }, 30_000);
 
   /**
    * The detector, asserted against synthetic sources.
@@ -179,11 +181,6 @@ describe('tests/ layout', () => {
    * import pattern landed.
    */
   describe('the guard detector itself', () => {
-    const flagged = (source: string) => {
-      const code = stripComments(source);
-      return IMPORTS_DB.test(code) && !REACHES_GUARD.test(code);
-    };
-
     const GUARDED = `import { db } from '@/db';
 await resetTables();
 await db.execute(q);`;
@@ -242,7 +239,7 @@ await resetTables();`;
         false,
       ],
     ])('%s', (_label, source, expected) => {
-      expect(flagged(source)).toBe(expected);
+      expect(unguardedDbImport(source)).toBe(expected);
     });
   });
 

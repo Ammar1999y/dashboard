@@ -2,7 +2,7 @@
 
 import type { MediaType } from '@/components/editor/media-config';
 
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useContext, useMemo, useState } from 'react';
 
 import { KEYS } from 'platejs';
 import { useEditorReadOnly } from 'platejs/react';
@@ -10,7 +10,10 @@ import { createDialog } from '@/lib/dialogs';
 
 import { Icon } from '@/components/ui/icon';
 import { ToolbarButton, ToolbarGroup } from '@/components/ui/toolbar';
-import { mediaConfig } from '@/components/editor/media-config';
+import {
+  mediaConfig,
+  MediaConfigContext,
+} from '@/components/editor/media-config';
 
 import { AlignToolbarButton } from './align-toolbar-button';
 import { ClearFormattingToolbarButton } from './clear-formatting-toolbar-button';
@@ -116,9 +119,7 @@ export function FixedToolbarButtons() {
   );
 }
 
-const ENABLED_MEDIA_TYPES = (Object.keys(mediaConfig) as MediaType[]).filter(
-  (type) => mediaConfig[type].enabled
-);
+const MEDIA_TYPES = Object.keys(mediaConfig) as MediaType[];
 
 const MediaToolbarButton = memo(
   ({
@@ -143,12 +144,17 @@ MediaToolbarButton.displayName = 'MediaToolbarButton';
 function MediaButtons() {
   // One per toolbar: a module-level dialog would open in every editor on the page.
   const [dialog] = useState(() => createDialog<MediaType>());
+  const config = useContext(MediaConfigContext);
+  const enabled = useMemo(
+    () => MEDIA_TYPES.filter((type) => config[type].enabled),
+    [config]
+  );
 
-  if (ENABLED_MEDIA_TYPES.length === 0) return null;
+  if (enabled.length === 0) return null;
 
   return (
     <>
-      {ENABLED_MEDIA_TYPES.map((type) => (
+      {enabled.map((type) => (
         <MediaToolbarButton key={type} type={type} onOpen={dialog.open} />
       ))}
       <MediaUploadDialog dialog={dialog} />

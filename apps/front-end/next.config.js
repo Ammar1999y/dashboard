@@ -16,8 +16,27 @@ const INLINE_SCRIPT_HASHES = [THEME_SCRIPT]
 const isDev = process.env.NODE_ENV !== 'production';
 // A mock build (see mocks/) routes every request through a service worker. Its
 // pass-through fetches fall under `connect-src`, the Turnstile script included.
-// Inert while `headers` below is disabled: no CSP is sent at all.
 const isApiMocking = process.env.NEXT_PUBLIC_API_MOCKING === 'enabled';
+// Images come from the bucket's media domain and from signed URLs on the
+// account's S3 endpoint; the PDF preview's frame only ever from the latter
+// (`previewUrl` in `apps/back-end/lib/media/files.ts`).
+function mediaOrigin(name, value) {
+  if (!value?.trim()) return '';
+  const url = URL.parse(value.trim());
+  if (
+    !url ||
+    url.protocol !== 'https:' ||
+    !/^[a-z0-9.-]+$/i.test(url.hostname) ||
+    (value.trim() !== url.origin && value.trim() !== `${url.origin}/`)
+  )
+    throw new Error(`${name} must be an exact HTTPS origin.`);
+  return ` ${url.origin}`;
+}
+const publicMedia = mediaOrigin('R2_PUBLIC_URL', process.env.R2_PUBLIC_URL);
+const privateMedia = mediaOrigin(
+  'R2_SIGNED_ORIGIN',
+  process.env.R2_SIGNED_ORIGIN
+);
 const CSP = `
   base-uri 'self';
   default-src 'self';
@@ -25,9 +44,9 @@ const CSP = `
   style-src 'self' 'unsafe-inline';
   font-src 'self';
   connect-src 'self' ${API_URL}${isApiMocking ? ' https://challenges.cloudflare.com' : ''};
-  frame-src 'self' https://challenges.cloudflare.com/;
+  frame-src 'self' https://challenges.cloudflare.com/${privateMedia};
   worker-src 'self' blob:;
-  img-src 'self' data: blob:;
+  img-src 'self' data: blob:${publicMedia}${privateMedia};
   media-src 'self';
   object-src 'none';
   form-action 'none';

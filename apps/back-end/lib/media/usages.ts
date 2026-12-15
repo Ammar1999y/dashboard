@@ -201,13 +201,14 @@ export function hasUsageSources(): boolean {
  */
 export function unreferenced(): SQL {
   if (!hasUsageSources()) return sql`false`;
-  return sql.join(
+  // Parenthesised: callers negate it, and `not a and b` negates only `a`.
+  return sql`(${sql.join(
     USAGE_SOURCES.map(
       (source) =>
         sql`not exists (select 1 from ${sql.identifier(source.table)} where ${sql.identifier(source.column)} = ${files.id})`
     ),
     sql` and `
-  );
+  )})`;
 }
 
 /** Does any PUBLIC owner reference this file? Decides whether it may be unpublished. */

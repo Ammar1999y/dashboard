@@ -706,9 +706,10 @@ export const SCENARIOS: Scenario[] = [
           ':scope .slate-equation [class*="justify-center"]'
         );
         const hover = block?.className.includes('hover:') ?? false;
+        const wantsHover = name === 'editor';
         check(
-          `${name}: ${name === 'editor' ? 'hover style' : 'no hover style'}`,
-          !!block && hover === (name === 'editor'),
+          `${name}: ${wantsHover ? 'hover style' : 'no hover style'}`,
+          !!block && hover === wantsHover,
           block?.className
         );
       }
@@ -998,7 +999,8 @@ export const SCENARIOS: Scenario[] = [
       const want = topTypes(createFixture()).filter((t) =>
         markdownTypes.has(t)
       );
-      const missing = [...new Set(want).difference(new Set(topTypes(back)))];
+      const kept = new Set(topTypes(back));
+      const missing = [...new Set(want)].filter((type) => !kept.has(type));
       check(
         'every markdown block type survives',
         missing.length === 0,

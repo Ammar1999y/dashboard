@@ -26,10 +26,13 @@ export interface AskRequest {
   title: string;
   message: string;
   confirmLabel: string;
+  /** Only the first call counts: the dialog leaving answers no after any reply. */
   answer: (confirmed: boolean) => void;
 }
 
-export const askDialog = createDialog<AskRequest>();
+export const askDialog = createDialog<AskRequest>({
+  onLeave: (request) => request.answer(false),
+});
 
 export const deleteDialog = createDialog<{ keys: readonly ItemKey[] }>();
 
@@ -59,3 +62,22 @@ export const quickLookDialog = createDialog<{
   index: number;
   col: SelectionColumn;
 }>();
+
+/**
+ * For the library's disposal, a switch of sign-in included: every dialog above
+ * acts on its items or calls back into it, and would open again with the next
+ * library.
+ */
+export function resetMediaDialogs() {
+  for (const dialog of [
+    confirmDialog,
+    askDialog,
+    deleteDialog,
+    inUseDialog,
+    pdfPreviewDialog,
+    folderPickerDialog,
+    shortcutsDialog,
+    quickLookDialog,
+  ])
+    dialog.reset();
+}

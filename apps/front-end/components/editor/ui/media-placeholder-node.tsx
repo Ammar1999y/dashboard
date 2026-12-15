@@ -31,8 +31,14 @@ export const PlaceholderElement = withHOC(
 
     const { api } = useEditorPlugin(PlaceholderPlugin);
 
-    const { isUploading, progress, uploadedFile, uploadFile, uploadingFile } =
-      useUploadFile();
+    const {
+      isUploading,
+      preparedFile,
+      progress,
+      uploadedFile,
+      uploadFile,
+      uploadingFile,
+    } = useUploadFile();
 
     const loading = isUploading && uploadingFile;
 
@@ -41,6 +47,8 @@ export const PlaceholderElement = withHOC(
     const accept = React.useMemo(() => toAcceptList(config.accept), [config]);
 
     const isImage = mediaType === 'image';
+    // Previewed only once prepared: the picked file may be one preparation refuses.
+    const preview = isImage && loading ? preparedFile : undefined;
 
     const imageRef = React.useRef<HTMLImageElement>(null);
 
@@ -128,7 +136,7 @@ export const PlaceholderElement = withHOC(
 
     return (
       <PlateElement className='my-1' {...props}>
-        {(!loading || !isImage) && (
+        {!preview && (
           <div
             className={cn(
               'flex cursor-pointer select-none items-center rounded-sm bg-muted p-3 pe-9 hover:bg-primary/10'
@@ -144,7 +152,7 @@ export const PlaceholderElement = withHOC(
                 {loading ? uploadingFile?.name : `إضافة ${config.label}`}
               </div>
 
-              {loading && !isImage && (
+              {loading && (
                 <div className='mt-1 flex items-center gap-1.5'>
                   <div>{formatBytes(uploadingFile?.size ?? 0, 0)}</div>
                   <div>–</div>
@@ -161,9 +169,9 @@ export const PlaceholderElement = withHOC(
           </div>
         )}
 
-        {isImage && loading && (
+        {preview && (
           <ImageProgress
-            file={uploadingFile}
+            file={preview}
             imageRef={imageRef}
             progress={progress}
           />

@@ -241,6 +241,12 @@ describe('the runtime gates refuse a bad configuration', () => {
       /PORT must be a decimal integer/,
     ],
     ['PORT fractional', { PORT: '3000.5' }, /PORT must be a decimal integer/],
+    // A typo must not read as either state of the limits.
+    [
+      'RATE_LIMIT misspelt',
+      { RATE_LIMIT: 'of' },
+      /RATE_LIMIT must be exactly "on" or "off"/,
+    ],
   ])(
     '%s exits non-zero with a reason',
     async (_label, overrides, expected) => {
@@ -799,6 +805,74 @@ describe('a second process on one SQLITE_DIR', () => {
     const text = await ownerOutput;
     expect(text).toInclude('"msg":"maintenance schedule started"');
     expect(text).not.toInclude('"msg":"maintenance schedule not started"');
+  }, 90_000);
+});
+
+describe('a production boot with RATE_LIMIT=off', () => {
+  async function bootOff(
+    env: Record<string, string>,
+    port: number
+  ): Promise<{ health: Response | null; output: string }> {
+    const child = Bun.spawn([process.execPath, '--no-env-file', SERVER], {
+      cwd: REPO_ROOT,
+      env: { ...env, RATE_LIMIT: 'off', PORT: String(port) },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const output = Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]).then((streams) => streams.join('\n'));
+    let health: Response | null = null;
+    try {
+      const deadline = Date.now() + 30_000;
+      while (Date.now() < deadline && child.exitCode === null) {
+        try {
+          health = await fetch(`http://127.0.0.1:${port}/api/health/storage`, {
+            headers: {
+              'x-maintenance-token': env.SQLITE_MAINTENANCE_TOKEN ?? '',
+            },
+          });
+          break;
+        } catch {
+          await Bun.sleep(250);
+        }
+      }
+    } finally {
+      child.kill();
+      await child.exited;
+    }
+    return { health, output: await output };
+  }
+
+  test('creates nothing in SQLITE_DIR and schedules no SQLite sweep', async () => {
+    const dir = tempSqliteDir();
+    const { health, output } = await bootOff(
+      productionEnv(dir),
+      BOOT_PORT + 10
+    );
+
+    expect(health).not.toBeNull();
+    // The database is unreachable on purpose; the point is that it is the
+    // only check.
+    expect(await health?.json()).toEqual({
+      status: 'degraded',
+      checks: { postgres: false },
+    });
+    expect(output).toInclude('"rateLimit":"off"');
+    expect(output).toInclude('"msg":"maintenance schedule started"');
+    expect(output).not.toInclude('sqlite-expiry-sweep');
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- a temp directory this test created
+    expect(readdirSync(dir)).toEqual([]);
+  }, 90_000);
+
+  test('boots without SQLITE_DIR', async () => {
+    const env = productionEnv(tempSqliteDir());
+    delete env.SQLITE_DIR;
+    const { health, output } = await bootOff(env, BOOT_PORT + 11);
+
+    expect(health).not.toBeNull();
+    expect(output).not.toInclude('SQLITE_DIR');
   }, 90_000);
 });
 

@@ -27,6 +27,8 @@ interface LabState {
   value: Value;
   /** Remounts the editor with `value` as its initial document. */
   editorKey: number;
+  /** Image and file uploads, which the app itself has switched off. */
+  uploads: boolean;
   changes: number;
   exportHtml: string;
   exportError: string | null;
@@ -39,6 +41,7 @@ export const useLab = create<LabState>(() => ({
   dir: 'ltr',
   value: createFixture(),
   editorKey: 0,
+  uploads: false,
   changes: 0,
   exportHtml: '',
   exportError: null,

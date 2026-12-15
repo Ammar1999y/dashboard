@@ -4,6 +4,9 @@ import { COMMON_STYLES, DEFAULT_THEME_STYLES } from './config';
 import { themePresets } from './presets';
 import { useEditorStore } from './store';
 
+/** Names no preset, so `getPresetThemeStyles` answers the base theme. */
+export const DEFAULT_PRESET = 'default';
+
 export function getPresetThemeStyles(name: string): ThemeStyles {
   const preset = themePresets[name];
   return preset ? resolvePresetStyles(preset) : DEFAULT_THEME_STYLES;
@@ -39,7 +42,7 @@ export function refreshPresetStyles() {
       return typeof value === 'string' ? [[key, value]] : [];
     })
   );
-  const registry = getPresetThemeStyles(themeState.preset ?? 'default');
+  const registry = getPresetThemeStyles(themeState.preset ?? DEFAULT_PRESET);
   const styles = {
     light: { ...registry.light, ...own },
     dark: { ...registry.dark, ...own },

@@ -128,11 +128,20 @@ class R2DeadlineError extends Error {
   }
 }
 
+class R2AbortError extends Error {
+  constructor(cause: unknown) {
+    super('R2 call aborted by its caller', { cause });
+    this.name = 'AbortError';
+  }
+}
+
 /**
  * Runs one SDK call under `R2_CALL_DEADLINE_MS` and the caller's `signal`.
  * The deadline surfaces as a `TimeoutError`, like the SDK's own timeouts, so a
- * pass counting timeouts sees a stalled store; the caller's abort stays an
- * `AbortError`.
+ * pass counting timeouts sees a stalled store; the caller's abort is an
+ * `AbortError`, which the schedule reads as a stop, not a failure. Set here:
+ * the SDK rethrows the attempt's own error once the signal has fired, such as
+ * the socket's `ECONNRESET` for a body cut mid-read.
  */
 async function bounded<T>(
   call: (abortSignal: AbortSignal) => Promise<T>,
@@ -142,7 +151,11 @@ async function bounded<T>(
   try {
     return await call(signal ? AbortSignal.any([signal, deadline]) : deadline);
   } catch (error) {
-    if (!deadline.aborted || signal?.aborted) throw error;
+    if (signal?.aborted)
+      throw error instanceof Error && error.name === 'AbortError'
+        ? error
+        : new R2AbortError(error);
+    if (!deadline.aborted) throw error;
     throw new R2DeadlineError(error);
   }
 }

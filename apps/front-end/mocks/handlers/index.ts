@@ -13,7 +13,6 @@ import { mediaLibraryHandlers } from './media-library';
 import { oauthHandlers } from './oauth';
 import { otpFlowHandlers } from './otp-flows';
 import { permissionsHandlers } from './permissions';
-import { preferencesHandlers } from './preferences';
 import { sessionsHandlers } from './sessions';
 import { signInChallengeHandlers } from './sign-in-challenge';
 import { twoFactorHandlers } from './two-factor';
@@ -32,7 +31,6 @@ export const handlers = [
   ...authHandlers,
   ...usersHandlers,
   ...sessionsHandlers,
-  ...preferencesHandlers,
   ...accountHandlers,
   ...twoFactorHandlers,
   // After the account's: where a path is shared, theirs answers an enrolment

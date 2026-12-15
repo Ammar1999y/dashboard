@@ -6,7 +6,7 @@ import type { EntityID } from '@app/shared/types';
 import { eq, sql } from 'drizzle-orm';
 
 import { withTransaction } from '@/db';
-import { accounts, userPreferences, users } from '@/db/schema';
+import { accounts, users } from '@/db/schema';
 
 import { PHONE_REQUIRED } from '@app/shared/config';
 import {
@@ -120,7 +120,6 @@ export async function softDeleteUser(opts: {
     await tx.delete(accounts).where(eq(accounts.userId, userId));
     // The FK cascade never fires: the row is soft-deleted, never purged.
     await clearTwoFactorEnrolment(tx, userId, { deletePasskeys: true });
-    await tx.delete(userPreferences).where(eq(userPreferences.userId, userId));
     if (lockedUser.role_scope === CUSTOM_ROLE_VALUE)
       await destroyCustomRole(tx, {
         actorUserId: actor.userId,

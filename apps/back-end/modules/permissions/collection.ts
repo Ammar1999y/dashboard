@@ -19,7 +19,11 @@ import {
   toPermissionRows,
 } from '@app/shared/permissions/matrix';
 import { assertStandardRoleName } from '@app/shared/permissions/roles';
-import { validatePermissionScope } from '@app/shared/permissions/scope';
+import {
+  actorCoversRows,
+  rowActions,
+  validatePermissionScope,
+} from '@app/shared/permissions/scope';
 
 import { auditLog, getAuditMeta } from '@/lib/audit';
 import { parseDataTableParams } from '@/lib/data-table/params';
@@ -28,6 +32,7 @@ import { bind } from '@/lib/http/binding';
 import { handlePermissionUniqueViolation } from '@/lib/http/constraint-errors';
 import { PERMISSION_AUDIT_VERSION } from '@/lib/permissions/audit';
 import { standardScopeFilter, writeRoleMatrix } from '@/lib/permissions/roles';
+import { roleMatrices, writesOn } from '@/lib/permissions/row-actions';
 import { liveUser } from '@/lib/users/filters';
 
 export const listPermissionsBinding = bind(listPermissions, {
@@ -67,6 +72,7 @@ export const listPermissionsBinding = bind(listPermissions, {
           roleName: roles.roleName,
           description: roles.description,
           isActive: roles.isActive,
+          createdBy: roles.createdBy,
           createdAt: roles.createdAt,
           updatedAt: roles.updatedAt,
           usersCount: dataTableDb.$count(
@@ -82,10 +88,22 @@ export const listPermissionsBinding = bind(listPermissions, {
       dataTableDb.select({ total: count() }).from(roles).where(baseFilter),
     ]);
 
+    const matrices = writesOn(actor.permissions, 'permissions')
+      ? await roleMatrices(rolesWithCounts.map(({ id }) => id))
+      : new Map<string, never>();
+
     return {
       message: MSG_FETCHED,
-      data: rolesWithCounts.map((role) => ({
+      data: rolesWithCounts.map(({ createdBy, ...role }) => ({
         ...role,
+        ...rowActions(actor.permissions, userId, 'permissions', {
+          createdBy,
+          covered: actorCoversRows(
+            actor.permissions,
+            matrices.get(role.id) ?? []
+          ),
+          self: role.id === actor.roleId,
+        }),
         createdAt: role.createdAt.toISOString(),
         updatedAt: role.updatedAt.toISOString(),
       })),

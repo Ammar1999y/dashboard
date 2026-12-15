@@ -16,6 +16,7 @@ import { Icon } from '@/components/ui/icon';
 import { Button } from '../../button';
 import { LabelTooltip } from '../../tooltip';
 import { ColumnFilterPopover } from '../filters/column-filter-popover';
+import { useColumnResize } from '../hooks/use-column-resize';
 import { useColumnActions } from '../store/context';
 import { stopDragStart } from '../utils/events';
 import { genericMemo } from '../utils/generic-memo';
@@ -163,7 +164,7 @@ const HeaderCellInner = <TData extends RowData>({
     () => actions.resetSize(columnId),
     [actions, columnId]
   );
-  const resizeHandler = header.getResizeHandler();
+  const handleResizeStart = useColumnResize(column);
 
   return (
     <div
@@ -213,11 +214,9 @@ const HeaderCellInner = <TData extends RowData>({
         <button
           tabIndex={-1}
           type='button'
-          onPointerDown={stopDragStart}
+          onPointerDown={handleResizeStart}
           onDoubleClick={handleResetSize}
-          onMouseDown={resizeHandler}
-          onTouchStart={resizeHandler}
-          className='noSelect resize-handler absolute top-1/2 h-4/6 w-1 -translate-y-1/2 cursor-col-resize rounded bg-border opacity-50 !outline-0 transition-all duration-300 hover:opacity-100 active:bg-primary active:opacity-100'
+          className='noSelect resize-handler absolute top-1/2 h-4/6 w-1 -translate-y-1/2 cursor-col-resize touch-none rounded bg-border opacity-50 !outline-0 transition-all duration-300 hover:opacity-100 active:bg-primary active:opacity-100'
           aria-label='مقبض تغيير حجم العمود'
         />
       )}

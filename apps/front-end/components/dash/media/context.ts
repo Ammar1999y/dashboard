@@ -12,6 +12,11 @@ import { createContext, useContext } from 'react';
 export interface MediaContext {
   queryClient: QueryClient;
   access: ReturnType<typeof useMediaAccess>;
+  /**
+   * Aborts when the library unmounts, which a switch of account also causes:
+   * work that awaited something checks it before acting on what it found.
+   */
+  signal: AbortSignal;
   /** The library's own area, which keyboard focus returns to. */
   focusBrowser: () => void;
   /**

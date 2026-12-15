@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react';
+import type { ComponentProps, MouseEvent } from 'react';
 
 import { memo, useCallback, useState } from 'react';
 
@@ -23,6 +23,11 @@ interface FormPasswordProps extends Omit<
   classNameLabel?: string;
   classNameField?: string;
 }
+
+// A click on the toggle leaves the caret in the field, which also keeps the
+// new-password rules (shown on focus) open; Safari does not focus a clicked
+// button, so the field would blur.
+const keepInputFocus = (event: MouseEvent) => event.preventDefault();
 
 // The input is `dir='ltr'` inside an RTL page, so the reveal button sits on the
 // input's own end edge — the physical right in both page directions.
@@ -66,6 +71,7 @@ const FormPassword = memo(
             variant='none'
             size='icon'
             onClick={toggle}
+            onMouseDown={keepInputFocus}
             aria-label={visible ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
             className='absolute top-1/2 -translate-y-1/2 py-1 text-muted-foreground ltr:right-3 rtl:right-3'
           >

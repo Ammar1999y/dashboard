@@ -13,9 +13,10 @@ import {
 } from '@/components/theme-customizer/layout-store';
 
 import Logo from './logo';
-import { dashboardNav } from './nav-data';
+import { useDashboardNav } from './use-dashboard-nav';
 
 export const DashboardSidebar = memo(({ mini }: { mini: boolean }) => {
+  const nav = useDashboardNav();
   const toggleMini = useCallback(() => {
     useSettingStore
       .getState()
@@ -66,11 +67,7 @@ export const DashboardSidebar = memo(({ mini }: { mini: boolean }) => {
       </div>
 
       <ScrollArea className='h-[calc(100vh-var(--layout-header-height))] px-2 text-muted-foreground'>
-        {mini ? (
-          <NavMini data={dashboardNav} />
-        ) : (
-          <NavVertical data={dashboardNav} />
-        )}
+        {mini ? <NavMini data={nav} /> : <NavVertical data={nav} />}
       </ScrollArea>
     </aside>
   );

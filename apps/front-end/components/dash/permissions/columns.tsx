@@ -47,5 +47,7 @@ export const columns: ColumnDef<DataTableFeatures, PermissionClient>[] = [
   rowActionsColumn(permissionEntity, (permission) => permission.roleName, {
     afterDelete: removeRoleOption,
     ownRole: true,
+    // An unknown count keeps it hidden too.
+    deletable: (permission) => permission.usersCount === 0,
   }),
 ];

@@ -92,6 +92,24 @@ export function portVerdict(
 }
 
 /**
+ * `RATE_LIMIT`: `on` (or unset, or empty) or `off`, surrounding whitespace
+ * ignored. Off admits every limiter charge and, since the limiter is what opens
+ * SQLite, stops all SQLite use with it. Any other spelling is fatal, so a typo
+ * cannot read as either state.
+ */
+export function rateLimitVerdict(
+  raw: string | undefined
+): { ok: true; enabled: boolean } | { ok: false; reason: string } {
+  const value = raw?.trim() ?? '';
+  if (value === '' || value === 'on') return { ok: true, enabled: true };
+  if (value === 'off') return { ok: true, enabled: false };
+  return {
+    ok: false,
+    reason: `RATE_LIMIT must be exactly "on" or "off". Received: "${value}".`,
+  };
+}
+
+/**
  * Refuses a Bun OLDER than the tested pin and warns about a newer one.
  *
  * Fatal below: both database drivers are compiled into the binary, so their

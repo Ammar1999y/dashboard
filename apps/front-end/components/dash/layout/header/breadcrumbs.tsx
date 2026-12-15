@@ -1,8 +1,8 @@
-import type { NavItemData } from '@/components/dash/nav';
+import type { NavGrant, NavItemData } from '@/components/dash/nav';
 
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { Fragment, memo } from 'react';
+import { Fragment, memo, useMemo } from 'react';
 
 import {
   Breadcrumb,
@@ -20,21 +20,33 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Icon } from '@/components/ui/icon';
-import { indexNavPaths, menuChildren, navTrail } from '@/components/dash/nav';
+import {
+  indexNavPaths,
+  menuChildren,
+  navItemHeld,
+  navTrail,
+} from '@/components/dash/nav';
 
 import { dashboardNav } from '../nav-data';
+import { useHoldsNavGrant } from '../use-dashboard-nav';
+
+type Holds = (grant: NavGrant) => boolean;
 
 const NAV_PATHS = indexNavPaths(dashboardNav);
 // Past this, the crumbs between the first and the last two fold into a menu.
 const MAX_CRUMBS = 3;
 
+// A page the user cannot open is named, not linked: in the trail, and in the
+// folded part of it. A menu of an item's children leaves such pages out.
 const CrumbMenu = memo(
   ({
     items,
+    holds,
     title,
     label,
   }: {
     items: readonly NavItemData[];
+    holds: Holds;
     title?: string;
     label?: string;
   }) => (
@@ -53,11 +65,17 @@ const CrumbMenu = memo(
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align='start'>
-        {items.map((item) => (
-          <DropdownMenuItem key={item.path} asChild>
-            <Link href={item.path}>{item.title}</Link>
-          </DropdownMenuItem>
-        ))}
+        {items.map((item) =>
+          navItemHeld(item, holds) ? (
+            <DropdownMenuItem key={item.path} asChild>
+              <Link href={item.path}>{item.title}</Link>
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem key={item.path} disabled>
+              {item.title}
+            </DropdownMenuItem>
+          )
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -65,17 +83,30 @@ const CrumbMenu = memo(
 CrumbMenu.displayName = 'CrumbMenu';
 
 const Crumb = memo(
-  ({ item, current }: { item: NavItemData; current: boolean }) => {
-    const children = menuChildren(item);
+  ({
+    item,
+    current,
+    holds,
+  }: {
+    item: NavItemData;
+    current: boolean;
+    holds: Holds;
+  }) => {
+    const children = useMemo(
+      () => menuChildren(item).filter((child) => navItemHeld(child, holds)),
+      [item, holds]
+    );
     if (children.length > 0)
-      return <CrumbMenu items={children} title={item.title} />;
+      return <CrumbMenu items={children} holds={holds} title={item.title} />;
     if (current) return <BreadcrumbPage>{item.title}</BreadcrumbPage>;
+    if (!navItemHeld(item, holds)) return <span>{item.title}</span>;
     return <BreadcrumbLink href={item.path}>{item.title}</BreadcrumbLink>;
   }
 );
 Crumb.displayName = 'Crumb';
 
 export const Breadcrumbs = memo(() => {
+  const holds = useHoldsNavGrant();
   const trail = navTrail(NAV_PATHS, useRouter().pathname);
   const current = trail[trail.length - 1];
   const folded =
@@ -92,13 +123,17 @@ export const Breadcrumbs = memo(() => {
             {index === 1 && folded.length > 0 && (
               <>
                 <BreadcrumbItem>
-                  <CrumbMenu items={folded} label='عرض المسار كاملا' />
+                  <CrumbMenu
+                    items={folded}
+                    holds={holds}
+                    label='عرض المسار كاملا'
+                  />
                 </BreadcrumbItem>
                 <BreadcrumbSeparator />
               </>
             )}
             <BreadcrumbItem>
-              <Crumb item={item} current={item === current} />
+              <Crumb item={item} current={item === current} holds={holds} />
             </BreadcrumbItem>
           </Fragment>
         ))}

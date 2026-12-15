@@ -60,7 +60,9 @@ export function resolveUserRole(
 
 /**
  * Users embed their role's name, and a user's detail its role's matrix, so a
- * rename or a new matrix is written into their rows.
+ * rename or a new matrix is written into their rows. A new matrix may also let
+ * the caller act on rows it could not before (`canEdit`, `canDelete`), which
+ * only the server can tell, so both lists are asked again.
  */
 export function cacheRoleChanged(
   queryClient: QueryClient,
@@ -70,6 +72,12 @@ export function cacheRoleChanged(
     permissions,
   }: { roleName: string; permissions?: PagePermission[] }
 ) {
+  if (permissions) {
+    void queryClient.invalidateQueries({ queryKey: userEntity.keys.list });
+    void queryClient.invalidateQueries({
+      queryKey: permissionEntity.keys.list,
+    });
+  }
   cacheUpdatedEach<UserClient>(queryClient, userEntity.keys, (user) => {
     if (user.role?.id !== id) return user;
     const renamed = user.role.roleName !== roleName;

@@ -26,10 +26,19 @@ export function toPermissionRows<P>(
   return pages.map((p) => ({ pageName: p.name, permissions: p.permissions }));
 }
 
-export function toPagePermissions<N extends string, P>(
-  rows: ReadonlyArray<{ pageName: N; permissions: P }>
-): Array<{ name: N; permissions: P }> {
-  return rows.map((p) => ({ name: p.pageName, permissions: p.permissions }));
+/**
+ * Rows of a page this release does not know are left out: a later release may
+ * have written them before a rollback, and the matrix a client reads names
+ * only the pages it can show.
+ */
+export function toPagePermissions<P>(
+  rows: ReadonlyArray<{ pageName: string; permissions: P }>
+): Array<{ name: DashboardPage; permissions: P }> {
+  const pages: Array<{ name: DashboardPage; permissions: P }> = [];
+  for (const row of rows)
+    if (isValidDashboardPage(row.pageName))
+      pages.push({ name: row.pageName, permissions: row.permissions });
+  return pages;
 }
 
 function isValidDashboardPage(page: string): page is DashboardPage {

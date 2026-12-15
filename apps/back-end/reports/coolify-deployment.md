@@ -20,6 +20,8 @@ Updated: 2026-11-21
   data-table list pool and the readiness probe's — 10 + 4 + 1 = 15
   connections (`db/limits.ts`).
 - **Rate limits:** local SQLite via `bun:sqlite` on a persistent volume.
+  `RATE_LIMIT=off` removes them and every SQLite use (§3, `RATE_LIMIT`); not
+  for production traffic.
 - **Ingress:** Cloudflare → Coolify/Traefik. Mandatory (§5).
 - **Host size: at least 4 vCPU.** Bun runs Argon2, image encoding and every
   session-cookie HMAC on one work pool with a thread per core. The app bounds
@@ -40,7 +42,7 @@ context is the **repository root** and the image is described by
 Base Directory never sees `packages/shared` or the root `bun.lock`. The
 front-end is a second Coolify application on the same VPS (§2).
 [Deploy Elysia to production](https://next.elysiajs.com/patterns/deploy)
-(Elysia 2; the installed version is `2.0.0-rc.1`, and elysiajs.com documents
+(Elysia 2; the installed version is `2.0.0-rc.9`, and elysiajs.com documents
 1.4)
 
 ## Settled decisions
@@ -115,6 +117,16 @@ Owner decisions and checks nothing in the repository can settle.
   other variable. On the first deploy it builds the whole schema on the empty
   database; on every later release it runs while the previous release still
   serves, which every migration is written to survive (`CLAUDE.md`).
+
+  **Automating it:** when deploys run from CI, make the migration its own step
+  before Coolify is asked to deploy: run `bun scripts/migrate.ts` once in a
+  throwaway container of the release image, on the network that reaches the
+  database, stop the pipeline if it fails, then deploy that same image, one
+  pipeline at a time. Do not migrate in the container's start command
+  instead: under stop-first the old release is already gone, so the outage
+  grows by the migration and a failed one leaves no API at all; the migrator
+  waits for its lock without a bound; and an INVALID index or a failed
+  referrer check (below) is not fixed by restarting the container.
 
   It runs three phases under one advisory lock: the generated migrations in
   `db/drizzle/`, then the hand-written SQL in `db/migrations/` (`pg_trgm`, the
@@ -306,6 +318,11 @@ standalone server.
   `NEXT_PUBLIC_BUSINESS_TIMEZONE` and the three OTP/2FA lists, which the
   Dockerfile declares as `ARG`s; a runtime-only value does nothing. The
   front-end needs no secret.
+- For media previews, set the dashboard build variables `R2_PUBLIC_URL` to
+  the API's public media origin and `R2_SIGNED_ORIGIN` to
+  `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`. The CSP's `img-src` takes both
+  exact HTTPS origins, and `frame-src` (the PDF preview) the signed one; unset, the
+  production dashboard shows no R2 image. Rebuild it when either changes.
 - **The health check runs inside the container.** Coolify's HTTP check is a
   generated `curl -f` (with a `wget` fallback) executed in the container, so
   the runtime image installs `curl`; a check that cannot run fails forever.
@@ -316,7 +333,7 @@ standalone server.
   has gets a full reload from Next's router, so `deploymentId` is not needed
   for a single instance.
 
-### Startup refuses to boot on six conditions, and on every environment gate
+### Startup refuses to boot on seven conditions, and on every environment gate
 
 `server.ts` validates the runtime **before** importing the application. A
 rejected runtime exits non-zero after one line, `{"msg":"startup rejected",…}`:
@@ -332,10 +349,13 @@ the first lines of the container log either way.
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `NODE_ENV` not exactly `development`/`test`/`production` | Every production guard is an exact string comparison, so a typo would switch off the Better Auth secret floor, the Turnstile requirement, the absolute-`SQLITE_DIR` rule and HSTS at once.                                                                   |
 | `PORT` set but not a decimal integer in `1..65535`       | Bun would bind an ephemeral port while the log reported the requested one. An unset or empty `PORT` means 3000.                                                                                                                                              |
+| `RATE_LIMIT` set to anything but `on`, `off` or empty    | A typo must not read as either state: `off` removes every application limit (§3).                                                                                                                                                                            |
 | Bun OLDER than the pinned `1.4.5`                        | Both DB drivers are compiled into the Bun binary; the pin carries PostgreSQL and TLS fixes the code relies on. Bun NEWER than the pin boots and logs `bun version ahead of the tested pin`.                                                                  |
 | `packageManager` not `bun@<major>.<minor>.<patch>`       | It is the only source of the pin.                                                                                                                                                                                                                            |
 | `sqlite_version()` below `3.51.3`                        | The WAL-reset floor (§6).                                                                                                                                                                                                                                    |
 | `SQLITE_DIR` cannot be claimed                           | The ownership lock (`.writer-lock.db`, `lib/sqlite/writer-lock.ts`) could not be opened in the directory: missing, unwritable, not a directory. A directory merely owned by another process is not a refusal: that process serves without the schedule (§4). |
+
+With `RATE_LIMIT=off` the last two are not checked: nothing opens SQLite.
 
 The pin lives in `packageManager` in three `package.json` files (the root,
 `apps/back-end` and `apps/front-end`) and in the Dockerfile tags. Moving it
@@ -363,6 +383,7 @@ no build-time variable is needed in Coolify.
   "hostname": "localhost",
   "env": "production",
   "bun": "1.4.5",
+  "rateLimit": "on",
   "idleTimeoutSeconds": 60,
   "maxRouteTimeoutSeconds": 120,
   "maxRequestBodyBytes": 12582912,
@@ -372,6 +393,8 @@ no build-time variable is needed in Coolify.
 ```
 
 - **`port` is the bound port**, not the requested one.
+- **`rateLimit` must read `on`** on a deployment that takes real traffic (§3,
+  `RATE_LIMIT`).
 - **`hostname` reads `localhost` and is not the bind scope.** `server.ts`
   passes no hostname, so Bun binds `0.0.0.0` and `[::]`. Do not "fix" it by
   passing `hostname: '0.0.0.0'`. Confirm the real bind once on the VPS with
@@ -412,7 +435,7 @@ rotate anything that does.
 | `OTP_HMAC_ACTIVE_ID`                   | Yes    | Must name the key with the highest `generation` in `OTP_HMAC_KEYRING`.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `OTP_HMAC_KEYRING`                     | Yes    | Same shape as the pepper keyring: `{"<id>":{"generation":1,"secret":"<32 bytes, unpadded base64url>"}}`. Generate with `openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '='`. Malformed is a **boot** failure.                                                                                                                                                                                                                                                                                          |
 | `TURNSTILE_SECRET_KEY`                 | Yes    | Production Cloudflare secret.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `SQLITE_DIR=/app/data`                 | No     | Absolute; no production default. A defaulted value would let an unmounted volume boot and write to the container layer, where every redeploy resets the auth, API and daily OTP counters. Boot validation cannot prove the volume is mounted; only the persistence proof in §8 can.                                                                                                                                                                                                                      |
+| `SQLITE_DIR=/app/data`                 | No     | Absolute; no production default (not required with `RATE_LIMIT=off`). A defaulted value would let an unmounted volume boot and write to the container layer, where every redeploy resets the auth, API and daily OTP counters. Boot validation cannot prove the volume is mounted; only the persistence proof in §8 can.                                                                                                                                                                                 |
 | `SQLITE_MAINTENANCE_TOKEN`             | Yes    | Gates the WHOLE of `GET /api/health/storage`, and nothing else. Generate with `openssl rand -base64 32` and nothing else: the value is the entire control. **At least 32 characters**; a shorter one refuses to boot, and so do an absent one in production (the health check cannot pass without it, §7) and one with fewer than 8 distinct characters. Failed attempts are logged by class, never by value (`maintenance token rejected`).                                                             |
 | `NEXT_PUBLIC_ENABLED_OTP_CHANNELS`     | No     | Comma list: `email`, `sms`, `whatsapp`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `NEXT_PUBLIC_ENABLED_2FA_METHODS`      | No     | Comma list: `totp`, `otp`, `backup_code`, `passkey`. Unset disables two-factor entirely and every `/two-factor/*` and `/passkey/*` path answers 404. Parsed strictly: an unknown name, a duplicate or a trailing comma is a **boot** failure.                                                                                                                                                                                                                                                            |
@@ -475,6 +498,41 @@ recorded per account in `audit_logs` under
 | `NEXT_PUBLIC_BUSINESS_TIMEZONE` | Valid IANA zone; defaults to `Asia/Riyadh`. Set the same value in the front-end build (§2).     |
 | `PORT`                          | Supplied by Coolify; `server.ts` defaults to 3000.                                              |
 | `CLOUDFLARE_PURGE_BATCH_SIZE`   | URLs per Cloudflare purge call, 1–500, default 100. Above 100 only on an Enterprise zone (§11). |
+| `RATE_LIMIT`                    | `on` (also when unset or empty) or `off`, whitespace ignored; anything else refuses the boot.   |
+
+**`RATE_LIMIT=off` is not meant for production traffic.** It is for a test
+deployment; leave it unset in production. With it off:
+
+- **Every application limit admits.** The pre-auth per-IP limit on every
+  route behind it (`/api/auth/*`, `/openapi.json`), each route's own per-IP
+  and per-user limit, the re-authentication attempts, the recovery per-IP
+  limits, the upload byte and megapixel budgets and the Cloudflare purge
+  budget.
+- **The OTP send caps are gone.** The daily breaker per contact kind, the
+  only cap on what SMS and WhatsApp delivery costs, and the per-destination
+  hourly quota per surface. Each OTP channel enabled while it is off sends
+  as many paid messages as callers request.
+- **Anonymous codes lose their brute-force bound.** An anonymous code allows
+  three guesses (`lib/otp/limits.ts`), and the per-destination quota was what
+  capped the number of codes. Off, how many guesses a caller gets against one
+  account's password-reset or passwordless code grows with how many requests
+  it can send.
+- **A request without `cf-connecting-ip` is served** instead of refused 503
+  (§5). A gap in the firewall rule (§5 step 6) no longer shows as 503s and
+  `missing client ip headers` lines: direct requests are simply served.
+- **Nothing opens SQLite.** Not `rate-limit.db`, `cache.db` nor the
+  `.writer-lock.db` ownership lock; the boot skips the SQLite version check,
+  the SQLite sweep is not scheduled, `SQLITE_DIR` is not required, and §4's
+  volume is unused. Every process starts the remaining jobs, each elected per
+  firing in PostgreSQL (§9). The health route checks PostgreSQL only (§7).
+
+Still in force: the per-account sign-in lockout and the per-user OTP attempt
+and daily verify limits (PostgreSQL), the process-wide caps on password work,
+siteverify and upload admission (§5), Turnstile, and the edge rules (§5),
+which are then the only throttling an attacker meets. Better Auth's own
+limiter is off in either mode. Turning it back on needs `SQLITE_DIR` again
+and resumes from whatever the volume still holds; windows that expired while
+it was off count as empty. The startup log's `rateLimit` field shows the mode.
 
 No security decision reads the host time zone: every calendar-day conversion
 uses `NEXT_PUBLIC_BUSINESS_TIMEZONE` explicitly
@@ -663,8 +721,17 @@ Leave the PostgreSQL 18 defaults for `io_method` (`worker`),
 log_min_duration_statement = 500ms   # evidence for the deferred statement_timeout
 log_lock_waits = on                  # logs waits longer than deadlock_timeout (1 s)
 log_temp_files = 0                   # a sort spilling to disk means work_mem is too small
+log_parameter_max_length = 0         # bind values unlogged: they carry emails and phone numbers
 shared_preload_libraries = 'pg_stat_statements'
 ```
+
+`log_parameter_max_length = 0` goes with any setting that writes statements
+to the log (`log_min_duration_statement`, `log_statement`): the default, `-1`,
+writes bind values in full, and those include emails, phone numbers and search
+terms. Leave `log_parameter_max_length_on_error` at its default, `0`, for the
+same reason. `auto_explain` has its own `auto_explain.log_parameter_max_length`,
+also unlimited by default: set it to `0` if that extension is ever loaded, and
+know that a logged plan can still show literal values.
 
 Then, once, as a superuser: `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;`.
 The data-table list pool sets its own `statement_timeout` (5 s,
@@ -1160,7 +1227,8 @@ only when every check holds, 503 `{"status":"degraded","checks":{...}}` when
 one fails, 503 `{"status":"error"}` when the probe itself throws, and 401
 `{"status":"unauthorized"}` without the token. Whatever the type, Coolify
 decides health from the command's exit status; the external smoke test in §8
-asserts exact statuses.
+asserts exact statuses. With `RATE_LIMIT=off` (§3) there is no SQLite store:
+both probes report `postgres` alone, and `?deep=1` adds nothing.
 
 | Check               | Requires                                                          |
 | ------------------- | ----------------------------------------------------------------- |
@@ -1483,7 +1551,8 @@ starts over, so its `hasMore` is read from the report, not cured by running it
 more often.
 
 **One runner per firing.** Only the process owning `SQLITE_DIR` registers the
-schedule (§4). The jobs acting on PostgreSQL or R2 are elected again per firing
+schedule (§4); with `RATE_LIMIT=off` every process registers it, without
+`sqlite-expiry-sweep`. The jobs acting on PostgreSQL or R2 are elected again per firing
 with a PostgreSQL session advisory lock (`lib/maintenance/election.ts`), so
 replicas on separate volumes do not both run them; the loser logs
 `scheduled sweep skipped`. While a shared job runs, its lock holds one of the
@@ -2133,6 +2202,8 @@ email = email`, and the same for `roles` (`role_name`, `description`), `files`
       password, `SMTP_FROM` unset or a verified alias; outbound 465 and the
       enabled providers' hosts open; one real code received per enabled channel
       (§3, §8).
+- [ ] `RATE_LIMIT` unset or `on`, and the startup log reads `"rateLimit":"on"`
+      (§3).
 - [ ] Named volume at `/app/data`; `SQLITE_DIR=/app/data`; directory owned by
       uid 1000 with mode `0700` (§4). One replica, one Bun process, no second
       writer on the volume (§4).

@@ -12,6 +12,7 @@ const WRAPPER_CLASS = cn(
   '[&_>_iframe]:absolute [&_>_iframe]:inset-0 [&_>_iframe]:size-full',
   // eslint-disable-next-line tailwind/fixed-colors -- YouTube's own player colour, as the package's stylesheet draws it
   '[&_>_.lty-playbtn]:z-[1] [&_>_.lty-playbtn]:h-11 [&_>_.lty-playbtn]:w-16 [&_>_.lty-playbtn]:rounded-[14%] [&_>_.lty-playbtn]:bg-[#212121] [&_>_.lty-playbtn]:opacity-80 [&_>_.lty-playbtn]:[transition:all_0.2s_cubic-bezier(0,_0,_0.2,_1)]',
+  // eslint-disable-next-line tailwind/fixed-colors -- YouTube's own hover colour, as the package's stylesheet draws it
   '[&:hover_>_.lty-playbtn]:bg-[red] [&:hover_>_.lty-playbtn]:opacity-100',
   // A play triangle points right in either direction.
   // eslint-disable-next-line tailwind/class-conventions

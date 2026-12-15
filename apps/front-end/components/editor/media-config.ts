@@ -2,6 +2,8 @@ import type { IconName } from '@/components/ui/icon';
 import type { AcceptMap } from '@/lib/files/accept';
 import type { FileKind } from '@app/shared/validation/enums';
 
+import { createContext } from 'react';
+
 import { KEYS } from 'platejs';
 import { ACCEPT_DOCUMENTS, ACCEPT_IMAGES_WITH_SVG } from '@/lib/files/accept';
 
@@ -49,6 +51,12 @@ export const mediaConfig: Record<MediaType, MediaTypeConfig> = {
     kinds: ['document'],
   },
 };
+
+/**
+ * Which types are switched on, read by the toolbar and the upload path. The
+ * editor lab provides its own to test uploads the app has switched off.
+ */
+export const MediaConfigContext = createContext(mediaConfig);
 
 /** The media type of a Plate media node, by its node type. */
 export const MEDIA_TYPE_BY_NODE: Readonly<Record<string, MediaType>> = {

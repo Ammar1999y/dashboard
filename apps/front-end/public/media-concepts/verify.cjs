@@ -18,6 +18,9 @@ let failed = 0;
 let skipped = 0;
 const requireAll = process.argv.includes('--require-all');
 const compareText = (left, right) => left.localeCompare(right);
+const COMBINING_ACUTE = '\u{301}';
+const NUL = '\u{0}';
+const ZERO_WIDTH_SPACE = '\u{200B}';
 
 function localPath(filename) {
   const resolved = path.resolve(__dirname, filename);
@@ -173,7 +176,7 @@ check(
   'Names normalize Unicode and whitespace while enforcing file and folder limits',
   () => {
     assert.equal(
-      normalizeName('  Cafe\u{301}   collection  ', true),
+      normalizeName(`  Cafe${COMBINING_ACUTE}   collection  `, true),
       'Café collection'
     );
     assert.equal(normalizeName('  final   asset.svg  '), 'final asset.svg');
@@ -184,8 +187,8 @@ check(
       [' '.repeat(3), true],
       ['x/y', false],
       [String.raw`x\y`, true],
-      ['a\u{0}b', false],
-      ['a\u{200B}b', true],
+      [`a${NUL}b`, false],
+      [`a${ZERO_WIDTH_SPACE}b`, true],
       ['.', true],
       ['..', true],
       ['f'.repeat(101), true],
@@ -202,7 +205,7 @@ check(
   'Normalized sibling folder names reject duplicate create and rename without changes',
   () => {
     const model = createModel(fixture([]));
-    model.createFolder('Cafe\u{301}   assets', 'origin');
+    model.createFolder(`Cafe${COMBINING_ACUTE}   assets`, 'origin');
     rejects(model, 'duplicateFolder', () =>
       model.createFolder('  CAFÉ assets  ', 'origin')
     );

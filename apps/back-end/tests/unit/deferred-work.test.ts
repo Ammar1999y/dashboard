@@ -7,6 +7,8 @@
 import { describe, expect, test } from 'bun:test';
 import path from 'node:path';
 
+import { PLAIN_OUTPUT_ENV } from '../helpers/plain-output';
+
 const BACK_END = path.join(import.meta.dir, '..', '..');
 const CHILD = './tests/fixtures/_deferred-work-child.ts';
 
@@ -17,7 +19,7 @@ async function runChild(
     [process.execPath, 'test', '--timeout=30000', CHILD],
     {
       cwd: BACK_END,
-      env: { ...process.env, DEFERRED_WORK: mode },
+      env: { ...PLAIN_OUTPUT_ENV, DEFERRED_WORK: mode },
       stdout: 'pipe',
       stderr: 'pipe',
     }

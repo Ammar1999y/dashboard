@@ -450,7 +450,7 @@ async function chargeWithinSlot(
 async function upgradePasswordHash({
   password,
   upgrade,
-  auditMeta,
+  auditMeta = PASSWORD_UPGRADE_AUDIT_META,
 }: {
   password: string;
   upgrade: PendingPasswordUpgrade;
@@ -485,7 +485,7 @@ async function upgradePasswordHash({
       },
       // A version id, not the pepper; the denylist's `password` substring would strip it.
       safeFields: ['passwordPepperId'],
-      meta: auditMeta ?? PASSWORD_UPGRADE_AUDIT_META,
+      meta: auditMeta,
     });
 
     return upgradedHash;

@@ -58,8 +58,8 @@ export function MediaResizePopover() {
         const ratio = width / height;
 
         setAspectRatio(ratio);
-        setPixelWidth(width.toString());
-        setPixelHeight(height.toString());
+        setPixelWidth(String(width));
+        setPixelHeight(String(height));
       }
     }
   }, [isOpen, element]);
@@ -76,7 +76,7 @@ export function MediaResizePopover() {
 
     if (aspectRatio && value && !Number.isNaN(Number(value))) {
       const newHeight = Math.round(Number(value) / aspectRatio);
-      setPixelHeight(newHeight.toString());
+      setPixelHeight(String(newHeight));
     }
   };
 
@@ -86,7 +86,7 @@ export function MediaResizePopover() {
 
     if (aspectRatio && value && !Number.isNaN(Number(value))) {
       const newWidth = Math.round(Number(value) * aspectRatio);
-      setPixelWidth(newWidth.toString());
+      setPixelWidth(String(newWidth));
     }
   };
 

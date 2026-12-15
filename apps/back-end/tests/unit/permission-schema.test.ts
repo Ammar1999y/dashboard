@@ -1,4 +1,6 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
+
+import { Ajv2020 } from 'ajv/dist/2020';
 
 /**
  * Contract probe for the permission payload schemas (C-04).
@@ -7,11 +9,15 @@ import { expect, test } from 'bun:test';
  * external caller plausibly emits, so a future strictness change has to declare
  * which of them it is breaking.
  */
+import { permissionValidationMsg } from '@app/shared/messages/validation';
 import {
   adminUpdatePermissionBodySchema,
   createPermissionSchema,
   pagePermissionSchema,
+  permissionsArraySchema,
 } from '@app/shared/validation/permissions';
+
+import { publishedSchema } from '@/lib/http/openapi/finalize';
 
 /**
  * One `bun test` case per assertion, keeping every original `check(...)` call
@@ -196,3 +202,63 @@ check(
     isActive: true,
   }).success
 );
+
+// ── a grant that needs one on another page ─────────────────────────────
+describe('page prerequisites', () => {
+  const create = { name: 'users', permissions: { create: true } } as const;
+  const view = (action: 'view' | 'viewOwn') => ({
+    name: 'permissions',
+    permissions: { [action]: true },
+  });
+  const cases: readonly (readonly [string, unknown[], boolean])[] = [
+    ['users create with permissions view', [create, view('view')], true],
+    ['the same, pages reversed', [view('view'), create], true],
+    ['users create alone', [create], false],
+    ['users create with permissions viewOwn', [create, view('viewOwn')], false],
+    [
+      'users create with permissions view false',
+      [create, { name: 'permissions', permissions: { view: false } }],
+      false,
+    ],
+    [
+      'users create false needs nothing',
+      [{ name: 'users', permissions: { create: false } }],
+      true,
+    ],
+    ['permissions view alone', [view('view')], true],
+  ];
+  const ajv = new Ajv2020({ strict: false });
+  const published = ajv.compile(
+    publishedSchema(permissionsArraySchema, 'input')
+  );
+
+  for (const [label, matrix, accepted] of cases)
+    test(`${label}: ${accepted ? 'accepted' : 'refused'}, as the document says`, () => {
+      const parsed = permissionsArraySchema.safeParse(matrix);
+      expect(parsed.success).toBe(accepted);
+      if (!accepted)
+        expect(parsed.error?.issues.map(({ message }) => message)).toContain(
+          permissionValidationMsg.prerequisiteRequired(
+            { page: 'users', action: 'create' },
+            { page: 'permissions', action: 'view' }
+          )
+        );
+      expect(published(matrix)).toBe(accepted);
+    });
+
+  test('role create and update carry the rule too', () => {
+    const body = {
+      roleName: 'منشئ',
+      isActive: true,
+      permissions: [create],
+    };
+    expect(createPermissionSchema.safeParse(body).success).toBe(false);
+    expect(adminUpdatePermissionBodySchema.safeParse(body).success).toBe(false);
+    expect(
+      adminUpdatePermissionBodySchema.safeParse({
+        ...body,
+        permissions: undefined,
+      }).success
+    ).toBe(true);
+  });
+});

@@ -15,7 +15,7 @@ import { cacheFileUploaded } from './cache';
  * Prepares `file` as the library takes it and uploads it into `folderId`,
  * waiting out a 429 or 503 the server states (`withStatedWaits`): `onWait` is
  * told how long and `onRetry` that the wait is over. The file is prepared once,
- * however many times it is sent.
+ * however many times it is sent, and `onPrepared` is handed what will be sent.
  *
  * The 503 is safe to send again only because the route never answers it once
  * the file is live: past that, a failure is `invalid_response`.
@@ -29,14 +29,17 @@ export async function uploadWithRetry(
     onWait,
     onRetry,
     onConverted,
+    onPrepared,
   }: {
     signal: AbortSignal;
     onWait?: (ms: number) => void;
     onRetry?: () => void;
     onConverted?: PrepareOptions['onConverted'];
+    onPrepared?: (prepared: File) => void;
   }
 ): Promise<LibraryFile> {
   const prepared = await prepareFile(file, { signal, onConverted });
+  onPrepared?.(prepared);
   const send = async () => {
     const result = await api(
       uploadMediaFile,

@@ -35,8 +35,8 @@ import {
 } from '@/components/editor/labels';
 import {
   EQUATION_CLASS,
-  EQUATION_OPTIONS,
   equationBlockClass,
+  equationOptions,
   INLINE_EQUATION_CLASS,
   inlineEquationClass,
 } from '@/components/editor/styles';
@@ -49,7 +49,7 @@ export function EquationElement(props: PlateElementProps<TEquationElement>) {
   useEquationElement({
     element: props.element,
     katexRef,
-    options: EQUATION_OPTIONS,
+    options: equationOptions(),
   });
 
   return (
@@ -115,7 +115,7 @@ export function InlineEquationElement(
   useEquationElement({
     element,
     katexRef,
-    options: EQUATION_OPTIONS,
+    options: equationOptions(),
   });
 
   return (

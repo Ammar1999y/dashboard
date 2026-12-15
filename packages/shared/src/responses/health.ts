@@ -1,11 +1,14 @@
 import * as z from 'zod';
 
-/** One flag per storage readiness check; the deep probe adds the last two. */
+/**
+ * One flag per storage readiness check; the deep probe adds the last two. With
+ * `RATE_LIMIT=off` there is no SQLite store, and only `postgres` is checked.
+ */
 const storageChecksSchema = z.object({
-  journalModeWal: z.boolean(),
-  schemaVersion: z.boolean(),
-  busyTimeout: z.boolean(),
-  synchronousNormal: z.boolean(),
+  journalModeWal: z.boolean().optional(),
+  schemaVersion: z.boolean().optional(),
+  busyTimeout: z.boolean().optional(),
+  synchronousNormal: z.boolean().optional(),
   postgres: z.boolean(),
   quickCheck: z.boolean().optional(),
   writable: z.boolean().optional(),

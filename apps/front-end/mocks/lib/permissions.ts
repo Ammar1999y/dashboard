@@ -19,6 +19,7 @@ import {
   toPermissionRows,
 } from '@app/shared/permissions/matrix';
 import {
+  actorCoversRows,
   assertRowsWithinScope,
   resolveActionScope,
 } from '@app/shared/permissions/scope';
@@ -127,21 +128,18 @@ export function requireAnyAction(
 
 /**
  * The server's `validateRolePermissionScope` over `matrix`: a role granting
- * more than the actor holds answers 403 to a `'grant'` and 404 to a
- * `'reachability'`, so a caller cannot tell "outranks me" from "does not exist".
+ * more than the actor holds answers 403 to both, the grant message to a
+ * `'grant'`.
  */
 export function assertRoleWithinScope(
   actorPermissions: ActorPermissions,
   matrix: Parameters<typeof toPermissionRows>[0],
   check: 'reachability' | 'grant'
 ): void {
-  if (matrix.length === 0) return;
-  try {
-    assertRowsWithinScope(actorPermissions, toPermissionRows(matrix));
-  } catch (error) {
-    if (check === 'grant' || !(error instanceof CustomError)) throw error;
-    throw notFoundError();
-  }
+  const rows = toPermissionRows(matrix);
+  if (check === 'grant') assertRowsWithinScope(actorPermissions, rows);
+  else if (!actorCoversRows(actorPermissions, rows))
+    throw insufficientPermissions();
 }
 
 /** The server's `validateAssignableRole`: an active standard role, or 404. */

@@ -4,17 +4,12 @@ const MAX_DECODE_PASSES = 5;
 const PROTOCOL_PATTERN = /^[a-z][a-z0-9+.-]*:/i;
 const ENCODED_RUN = /(?:%[0-9A-Fa-f][0-9A-Fa-f])+/g;
 
-// prettier-ignore
-// eslint-disable-next-line security/detect-non-literal-regexp
-const DANGEROUS_CHARACTERS = new RegExp([
-  '[\u{0}-\u{1F}\u{7F}]',       // Control characters
-  '[\u{AD}]',                     // Soft hyphen (invisible)
-  '[\u{200B}-\u{200F}]',              // Zero-width chars
-  '[\u{2028}-\u{202F}]',              // Line/paragraph separators, bidirectional
-  '[\u{FEFF}]',                     // BOM
-  '[\u{FF20}]',                     // Fullwidth @ (＠)
-  '[\u{2215}\u{2044}\u{FF0F}\u{29F8}]',   // Unicode slashes (∕, ⁄, ／, ⧸)
-].join('|'));
+// Control characters, the soft hyphen, zero-width characters, line and
+// paragraph separators and bidirectional controls, the BOM, the fullwidth @
+// and the Unicode slashes (∕ ⁄ ／ ⧸).
+const DANGEROUS_CHARACTERS =
+  // eslint-disable-next-line security/detect-unsafe-regex -- one character class, nothing to backtrack: its parser reads `\u{…}` as a quantifier
+  /[\u{0}-\u{1F}\u{7F}\u{AD}\u{200B}-\u{200F}\u{2028}-\u{202F}\u{FEFF}\u{FF20}\u{2215}\u{2044}\u{FF0F}\u{29F8}]/u;
 
 /** Decoded until stable, or `null` when it will not decode or never settles. */
 function decodeStrict(value: string): string | null {

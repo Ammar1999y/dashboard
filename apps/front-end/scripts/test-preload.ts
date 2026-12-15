@@ -1,5 +1,4 @@
-// Run before every test file (`bunfig.toml`). Kept outside the git-ignored
-// `tests/`: Bun aborts every run, CI's included, when a preload is missing.
+// Run before every test file (`bunfig.toml`).
 // `@app/shared` reads these once, when it first loads, and the form tests load
 // it before any mock harness could set them: every two-factor method and both
 // code channels on, whatever the local `.env` says, so the routes the mock

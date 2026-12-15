@@ -12,11 +12,9 @@ import {
   contactChangeStartedSchema,
   revokedSessionsSchema,
   sessionsPageSchema,
-  storedPreferencesSchema,
   userDetailSchema,
   userRowsSchema,
 } from '../responses/users';
-import { preferencesSchema } from '../validation/preferences';
 import {
   deleteSessionsSchema,
   sessionsQuerySchema,
@@ -227,21 +225,4 @@ export const verifyPhoneChange = endpoint({
     429: { codes: [OTP_PROOF_THROTTLE_CODE] },
   },
   policy: SELF_SERVICE,
-});
-
-export const getPreferences = endpoint({
-  method: 'GET',
-  path: '/api/dash/users/me/preferences',
-  status: 200,
-  response: storedPreferencesSchema,
-  policy: SIGNED_IN,
-});
-
-export const updatePreferences = endpoint({
-  method: 'PUT',
-  path: '/api/dash/users/me/preferences',
-  body: preferencesSchema,
-  status: 200,
-  response: updatedAtSchema,
-  policy: SIGNED_IN,
 });

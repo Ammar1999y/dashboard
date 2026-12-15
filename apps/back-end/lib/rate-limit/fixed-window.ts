@@ -1,3 +1,5 @@
+import { RATE_LIMIT_ENABLED } from '@/lib/env.server';
+
 import { errorClassOf, logSanitized } from '@/utils/log';
 
 import {
@@ -77,6 +79,15 @@ export async function rateLimit(opts: {
    */
   failClosed?: boolean;
 }): Promise<RateLimitResult> {
+  if (!RATE_LIMIT_ENABLED)
+    return {
+      success: true,
+      limit: opts.limit,
+      remaining: opts.limit,
+      retryAfter: 0,
+      storeFailure: null,
+    };
+
   const windowMs = opts.window * 1000;
   const cost = opts.cost ?? 1;
 

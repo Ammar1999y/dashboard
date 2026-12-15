@@ -1,3 +1,4 @@
+import { RATE_LIMIT_ENABLED } from '@/lib/env.server';
 import {
   runDatabaseSweep,
   runVerificationSweep,
@@ -33,13 +34,15 @@ interface ScheduledJob {
   readonly run: (stopping: AbortSignal) => Promise<SweepOutcome>;
 }
 
+const SQLITE_SWEEP: ScheduledJob = {
+  name: 'sqlite-expiry-sweep',
+  expression: '*/15 * * * *',
+  shared: false,
+  run: (stopping) => runMaintenanceSweep(Date.now(), stopping),
+};
+
 const JOBS: readonly ScheduledJob[] = [
-  {
-    name: 'sqlite-expiry-sweep',
-    expression: '*/15 * * * *',
-    shared: false,
-    run: (stopping) => runMaintenanceSweep(Date.now(), stopping),
-  },
+  ...(RATE_LIMIT_ENABLED ? [SQLITE_SWEEP] : []),
   {
     name: 'verification-expiry-sweep',
     expression: '*/15 * * * *',
@@ -134,7 +137,8 @@ export interface ScheduleHandle {
  *
  * ⚠️ Started only in the process that owns `SQLITE_DIR` (`scheduleWhenOwner`),
  * and a `shared` job is elected again per firing, because containers on
- * separate volumes each own theirs. Measured running twice at once: the
+ * separate volumes each own theirs. With `RATE_LIMIT=off` every process starts
+ * it, and every job left is `shared`. Measured running twice at once: the
  * PostgreSQL deletes removed each row once, but the orphaned-object sweep
  * repeated its R2 deletes and over-reported `removed`.
  *

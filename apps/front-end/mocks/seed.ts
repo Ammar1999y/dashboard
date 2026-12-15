@@ -100,7 +100,8 @@ const EDITOR_MEDIA_ACTIONS: ReadonlySet<string> = new Set([
 const editorRole: MockRole = {
   id: seedId(),
   roleName: 'محرر',
-  description: 'عرض وتعديل المستخدمين دون حذفهم، ورفع الملفات وإدارة ما رفعه',
+  description:
+    'عرض وتعديل المستخدمين دون حذفهم، وعرض الصلاحيات، ورفع الملفات وإدارة ما رفعه',
   isActive: true,
   scope: ROLE_SCOPE.STANDARD,
   createdBy: ADMIN_USER_ID,
@@ -110,6 +111,8 @@ const editorRole: MockRole = {
     (name, action) =>
       name === 'home' ||
       (name === 'users' && !action.startsWith('delete')) ||
+      // Creating a user takes picking a role (`PAGE_PREREQUISITES`).
+      (name === 'permissions' && action === 'view') ||
       (name === 'media' && EDITOR_MEDIA_ACTIONS.has(action))
   ),
 };

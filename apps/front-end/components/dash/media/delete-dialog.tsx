@@ -40,6 +40,7 @@ import {
   MSG_RETRY,
   MSG_UNDO,
 } from '@/constants/messages';
+import { isReadWithdrawn } from '@/lib/api/fetch';
 import { fileKey, isFolderKey, selectionOf } from '@/lib/media/keys';
 import { deletePreviewQuery } from '@/lib/media/queries';
 import { errorMessage } from '@/lib/toast-error';
@@ -194,16 +195,26 @@ function useDeletePreview(keys: readonly ItemKey[], enabled: boolean) {
       ...deletePreviewQuery(bodyOf(run)),
       enabled,
     })),
-    combine: (results) => ({
-      preview: results.every((result) => result.data)
-        ? combined(results.flatMap((result) => result.data ?? []))
-        : undefined,
-      loading: results.some((result) => result.isLoading),
-      error: results.find((result) => result.error)?.error ?? null,
-      refetch: () => {
-        for (const result of results) if (result.isError) void result.refetch();
-      },
-    }),
+    combine: (results) => {
+      // A refusal outweighs a passing failure of another run, and the answer
+      // a run kept from an earlier opening: it is the selection's state now.
+      const refusal = results.find((result) => isReadWithdrawn(result.error));
+      return {
+        preview:
+          !refusal && results.every((result) => result.data)
+            ? combined(results.flatMap((result) => result.data ?? []))
+            : undefined,
+        // Fetching, not loading: a reopened dialog holds the last answer
+        // while it asks again.
+        loading: results.some((result) => result.isFetching),
+        error:
+          (refusal ?? results.find((result) => result.error))?.error ?? null,
+        refetch: () => {
+          for (const result of results)
+            if (result.isError) void result.refetch();
+        },
+      };
+    },
   });
 }
 
@@ -277,7 +288,8 @@ const DeleteBody = memo(({ keys, request, onPending }: BodyProps) => {
     closeIfCurrent(deleteDialog, request);
     for (const message of [...new Set(outcome.errors)].slice(0, 3))
       toast.error(message);
-    if (outcome.refused.length > 0)
+    // A library left meanwhile reset its dialogs: the next one must not open on this.
+    if (outcome.refused.length > 0 && !ctx.signal.aborted)
       inUseDialog.open({
         refused: outcome.refused,
         inUse: outcome.inUse,
@@ -299,6 +311,7 @@ const DeleteBody = memo(({ keys, request, onPending }: BodyProps) => {
     itemKeys,
     asking
   );
+  const refused = isReadWithdrawn(error);
 
   const usedIds = useMemo(() => {
     const flagged = files.filter(({ file }) => file.inUse);
@@ -384,7 +397,11 @@ const DeleteBody = memo(({ keys, request, onPending }: BodyProps) => {
           <Finding
             tone='info'
             title={MSG_DELETE_CHECK_FAILED}
-            hint={`${errorMessage(error)}. ${MSG_DELETE_CHECK_FAILED_HINT}`}
+            hint={
+              refused
+                ? errorMessage(error)
+                : `${errorMessage(error)}. ${MSG_DELETE_CHECK_FAILED_HINT}`
+            }
           >
             <Button
               variant='link'
@@ -482,7 +499,9 @@ const DeleteBody = memo(({ keys, request, onPending }: BodyProps) => {
         <Button
           variant='destructive'
           onClick={confirm}
-          disabled={pending || loading || blocked || items.length === 0}
+          disabled={
+            pending || loading || blocked || refused || items.length === 0
+          }
         >
           {pending ? 'جارٍ الحذف…' : 'حذف نهائياً'}
         </Button>

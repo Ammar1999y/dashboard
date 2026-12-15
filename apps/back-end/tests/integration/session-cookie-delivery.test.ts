@@ -48,7 +48,7 @@ import { recordStatements } from '../helpers/statements';
 
 const GRANTS = { users: { view: true, create: true } } as const;
 const READ_URL = '/api/dash/users?perPage=5';
-const PREFERENCES_URL = '/api/dash/users/me/preferences';
+const DOCUMENT_URL = '/openapi.json';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const context = await auth.$context;
@@ -395,11 +395,12 @@ describe('a Better Auth hook that refuses after its session read delivers its co
 
 /**
  * The routes that verify the session ROW behind a valid cache: a session-only
- * route, the document, a permission write, and Better Auth's live paths.
+ * write, the document (a session-only read), a permission write, and Better
+ * Auth's live paths.
  */
 const LIVE_ROUTES = [
-  ['GET', PREFERENCES_URL],
-  ['GET', '/openapi.json'],
+  ['POST', '/api/dash/auth/reauth'],
+  ['GET', DOCUMENT_URL],
   ['PUT', `/api/dash/users/${crypto.randomUUID()}`],
   ['GET', '/api/auth/two-factor/methods'],
   ['GET', '/api/auth/reauth/methods'],
@@ -413,7 +414,7 @@ function liveRequest(
   return app.handle(
     authedRequest(session, path, {
       method,
-      ...(method === 'PUT' && {
+      ...(method !== 'GET' && {
         body: '{}',
         headers: { 'content-type': 'application/json', origin: PUBLIC_ORIGIN },
       }),
@@ -469,7 +470,7 @@ describe('a session the database refuses behind a valid cache is cleared', () =>
 describe('a session that vanishes mid-refresh is cleared', () => {
   test.each([
     ['a permission read', READ_URL],
-    ['a session-only route', PREFERENCES_URL],
+    ['a session-only route', DOCUMENT_URL],
     ['a Better Auth live path', '/api/auth/two-factor/methods'],
   ] as const)('%s', async (_label, path) => {
     const session = withoutCookie(await remembered(), CACHE);

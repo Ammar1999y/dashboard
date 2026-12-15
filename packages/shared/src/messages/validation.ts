@@ -1,10 +1,12 @@
-import type { DashboardPage, PermissionAction } from '../permissions/constants';
+import type {
+  DashboardPage,
+  PageAction,
+  PermissionAction,
+} from '../permissions/constants';
 
 import {
   EMAIL_MAX,
   FOLDER_NAME_MAX,
-  FONT_SCALE_MAX,
-  FONT_SCALE_MIN,
   IDS_ARRAY_MAX,
   MEDIA_DISPLAY_NAME_MAX,
   NAME_MAX,
@@ -12,7 +14,6 @@ import {
   PASSWORD_MAX,
   PASSWORD_MIN,
   PERMISSIONS_ARRAY_MAX,
-  PRESET_NAME_MAX,
   ROLE_DESCRIPTION_MAX,
   ROLE_NAME_MAX,
 } from '../validation/constants';
@@ -117,12 +118,6 @@ export const mediaValidationMsg = {
   nothingToUpdate: 'لا يوجد ما يتم تحديثه',
 };
 
-export const preferencesValidationMsg = {
-  presetTooLong: `اسم السمة يجب أن لا يتجاوز ${countOf(PRESET_NAME_MAX, CHARACTERS)}`,
-  presetInvalid: 'اسم السمة يحتوي على أحرف غير مسموحة',
-  fontScaleOutOfRange: `حجم الخط يجب أن يكون بين ${FONT_SCALE_MIN} و ${FONT_SCALE_MAX}`,
-};
-
 export const permissionValidationMsg = {
   roleNameMaxLength: `اسم الدور يجب أن لا يتجاوز ${countOf(ROLE_NAME_MAX, CHARACTERS)}`,
   descriptionMaxLength: `الوصف يجب أن لا يتجاوز ${countOf(ROLE_DESCRIPTION_MAX, CHARACTERS)}`,
@@ -134,4 +129,6 @@ export const permissionValidationMsg = {
     'يجب تفعيل صلاحية العرض عند تفعيل أي صلاحية كتابة (إنشاء، تعديل، حذف)',
   actionUnavailableForPage: (action: PermissionAction, page: DashboardPage) =>
     `الصلاحية "${PERMISSION_ACTION_LABELS[action]}" غير متاحة لصفحة "${DASHBOARD_PAGE_LABELS[page]}"`,
+  prerequisiteRequired: (grant: PageAction, requires: PageAction) =>
+    `صلاحية "${PERMISSION_ACTION_LABELS[grant.action]}" في صفحة "${DASHBOARD_PAGE_LABELS[grant.page]}" تتطلب صلاحية "${PERMISSION_ACTION_LABELS[requires.action]}" في صفحة "${DASHBOARD_PAGE_LABELS[requires.page]}"`,
 };

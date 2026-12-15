@@ -182,7 +182,7 @@ const EmptyState = memo(
         {ILLUSTRATIONS[illustration]}
       </svg>
       <h4 className='mt-1 text-sm font-medium text-foreground'>{title}</h4>
-      <p className='max-w-72 text-xs'>{text}</p>
+      {text && <p className='max-w-72 text-xs'>{text}</p>}
       {actions.length > 0 && (
         <div className='mt-2.5 flex flex-wrap justify-center gap-2'>
           {actions.map((action) => (
@@ -201,12 +201,14 @@ const useFiltered = () => useBrowser((s) => filterCount(s.filters) > 0);
 /** An empty folder of the tree: the root, one with nothing, or one the filters empty. */
 export const FolderEmpty = memo(({ folder }: { folder: EntityID | null }) => {
   const filtered = useFiltered();
+  // The texts tell how to add files, which a user without the grant cannot.
+  const { canCreate } = useMedia().access;
   if (folder === null)
     return (
       <EmptyState
         illustration='root'
         title='لا توجد مجلدات بعد'
-        text={MSG_EMPTY_ROOT}
+        text={canCreate ? MSG_EMPTY_ROOT : ''}
         actions={ROOT_ACTIONS}
       />
     );
@@ -223,7 +225,7 @@ export const FolderEmpty = memo(({ folder }: { folder: EntityID | null }) => {
     <EmptyState
       illustration='folder'
       title='هذا المجلد فارغ'
-      text={MSG_EMPTY_FOLDER}
+      text={canCreate ? MSG_EMPTY_FOLDER : ''}
       actions={FOLDER_ACTIONS}
     />
   );
@@ -245,6 +247,7 @@ const ALL_ACTIONS: readonly EmptyAction[] = ['viewfolders'];
 export const ResultsEmpty = memo(
   ({ retentionDays }: { retentionDays: number | undefined }) => {
     const filtered = useFiltered();
+    const { canCreate } = useMedia().access;
     const { query, queryFolder, mode } = useBrowser(
       useShallow((s) => ({
         query: s.query,
@@ -289,7 +292,7 @@ export const ResultsEmpty = memo(
       <EmptyState
         illustration='search'
         title='لا توجد ملفات في المكتبة'
-        text={MSG_EMPTY_LIBRARY}
+        text={canCreate ? MSG_EMPTY_LIBRARY : ''}
         actions={ALL_ACTIONS}
       />
     );

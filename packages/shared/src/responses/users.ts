@@ -2,10 +2,13 @@ import * as z from 'zod';
 
 import { CUSTOM_ROLE_VALUE } from '../permissions/constants';
 import { UUID_V7_REGEX } from '../utils';
-import { preferencesSchema } from '../validation/preferences';
 import { SESSION_CURSOR_PATTERN } from '../validation/sessions';
 import { dateTime, email, idSet, uuid } from './common';
-import { permissionMatrixSchema, roleSummarySchema } from './permissions';
+import {
+  permissionMatrixSchema,
+  roleSummarySchema,
+  rowActionsSchema,
+} from './permissions';
 
 export const contactChangeStartedSchema = z.xor([
   z.object({ autoVerified: z.literal(true) }),
@@ -29,6 +32,7 @@ const userRowSchema = z.object({
   role: roleSummarySchema,
   createdAt: dateTime(),
   updatedAt: dateTime(),
+  ...rowActionsSchema.shape,
 });
 
 export const userRowsSchema = z.array(userRowSchema);
@@ -85,10 +89,3 @@ export const sessionsPageSchema = z.object({
 });
 
 export const revokedSessionsSchema = z.object({ revoked: idSet() });
-
-// The request's own fields, which neither preprocess nor carry metadata, in a
-// plain object: a field the server adds later is dropped rather than refused.
-export const storedPreferencesSchema = z.object({
-  preferences: z.object(preferencesSchema.shape),
-  updatedAt: dateTime().nullable(),
-});

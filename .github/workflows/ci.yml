@@ -205,9 +205,10 @@ jobs:
   # The deployable artefact itself. Every other job runs from a full checkout,
   # so none of them notices a file the Dockerfile forgets to copy or a
   # `.dockerignore` entry that removes one the `verify` stage's typecheck
-  # needs. The runtime image is never booted: a devDependency import is
-  # ESLint's to refuse (`import-x/no-extraneous-dependencies`), and a file read
-  # only at run time is checked by neither.
+  # needs. The runtime image boots once, without a database, to prove its
+  # signal handling: a devDependency import is ESLint's to refuse
+  # (`import-x/no-extraneous-dependencies`), and a file read only on a request
+  # path is checked by neither.
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -392,9 +393,9 @@ jobs:
           done
 
   # `verify` typechecks the front-end only as a consumer of `@app/shared`. Its
-  # own lint (with the CSS browserslist audit) and format ran nowhere but a
-  # developer's machine. `tests/` is git-ignored, so the test step runs only the
-  # tracked theme tests under `scripts/lib/`, the per-theme contrast gate among them.
+  # own lint (with the CSS browserslist audit), format and tests ran nowhere but
+  # a developer's machine. `bun run test` is `tests/` plus the theme tests under
+  # `scripts/lib/`, the per-theme contrast gate among them.
   front-end:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

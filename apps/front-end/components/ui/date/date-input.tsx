@@ -16,7 +16,7 @@ interface DateInputProps {
   className?: string;
 }
 
-const pad2 = (n: number) => n.toString().padStart(2, '0');
+const pad2 = (n: number) => String(n).padStart(2, '0');
 const daysInMonth = (y: number, m1to12: number) =>
   new Date(y, m1to12, 0).getDate();
 
@@ -65,7 +65,7 @@ const EMPTY_PARTS: DParts = { day: '', month: '', year: '' };
 const toPartsFromDate = (d: Date): DParts => ({
   day: pad2(d.getDate()),
   month: pad2(d.getMonth() + 1),
-  year: d.getFullYear().toString(),
+  year: String(d.getFullYear()),
 });
 
 const toDateFromParts = (p: DParts) =>

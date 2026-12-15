@@ -1,4 +1,8 @@
 import type { FixtureId } from './lab-store';
+import type {
+  MediaType,
+  MediaTypeConfig,
+} from '@/components/editor/media-config';
 import type { ContentDir } from '@/components/editor/styles';
 import type { ThemeMode } from '@/components/theme-customizer/types';
 
@@ -10,6 +14,10 @@ import { cn } from '@/lib/utils';
 
 import { Button } from '@/components/ui/button';
 import { buildEditorDocument } from '@/components/editor/export';
+import {
+  mediaConfig,
+  MediaConfigContext,
+} from '@/components/editor/media-config';
 import { createPublishedEditor } from '@/components/editor/published';
 import { EditorStatic } from '@/components/editor/ui/static/editor-static';
 import { useThemeMode } from '@/components/theme-customizer/theme-provider';
@@ -17,6 +25,7 @@ import { useThemeMode } from '@/components/theme-customizer/theme-provider';
 import { runScenarios, SCENARIOS } from './checks';
 import { KnownIssues, RenderWriteGuard } from './known-issues';
 import { FIXTURES, loadFixture, useLab } from './lab-store';
+import { PasteSamples } from './paste-samples';
 
 const PlateEditor = dynamic(() => import('@/components/editor/plate-editor'), {
   ssr: false,
@@ -43,7 +52,23 @@ const MANUAL_CHECKS = [
   'الرموز التعبيرية: يعرض منتقي شريط الأدوات ومنتقي أيقونة مربع التنبيه أسماء التصنيفات ونص البحث وحالة عدم وجود نتائج باللغة العربية.',
   'قائمة الأوامر: اكتب "/" ثم كلمة تطابق مجموعة واحدة فقط؛ يجب أن تختفي المجموعات الأخرى وعناوينها.',
   'الجدول: مرر المؤشر فوق حد أي عمود؛ يجب أن يضيء خط تغيير الحجم العمود كاملًا في جميع الصفوف، بما في ذلك الأعمدة بعد العمود الحادي عشر.',
+  'اللصق: انسخ كل عينة من «عينات اللصق» ثم الصقها في المحرر بـ Ctrl+V، وانسخ معادلة من مقال في ويكيبيديا والصقها: يبقى النص ولا يظهر خطأ في وحدة التحكم. جرّبها في Chrome 88 وSafari 15 أيضًا.',
+  'الرفع (شغّل uploads، والخادم يعمل): أضف صورة من شريط الأدوات، والصق صورة، واسحب ملفًا إلى المحرر. بعد اكتمال الرفع اضغط Ctrl+Z ثم Ctrl+Y: تختفي الصورة ثم تعود دون خطأ في وحدة التحكم.',
 ];
+
+/** On wherever the server accepts the type's uploads. */
+const withUploads = (config: MediaTypeConfig): MediaTypeConfig => ({
+  ...config,
+  enabled: config.enabled || config.kinds.length > 0,
+});
+
+const LAB_MEDIA_CONFIG: Record<MediaType, MediaTypeConfig> = {
+  image: withUploads(mediaConfig.image),
+  video: withUploads(mediaConfig.video),
+  audio: withUploads(mediaConfig.audio),
+  file: withUploads(mediaConfig.file),
+};
+const toggleUploads = () => useLab.setState((s) => ({ uploads: !s.uploads }));
 
 const setDir = (dir: ContentDir) => useLab.setState({ dir });
 const reset = () => loadFixture(useLab.getState().fixture);
@@ -112,6 +137,7 @@ DirButton.displayName = 'DirButton';
 
 const Controls = memo(() => {
   const running = useLab((s) => s.running);
+  const uploads = useLab((s) => s.uploads);
   const [copied, setCopied] = useState(false);
 
   const handleCopy = useCallback(() => {
@@ -136,6 +162,14 @@ const Controls = memo(() => {
       {THEMES.map((theme) => (
         <ThemeButton key={theme} theme={theme} />
       ))}
+      <span className='ms-4 text-sm text-muted-foreground'>uploads</span>
+      <Button
+        size='sm'
+        variant={uploads ? 'default' : 'outline'}
+        onClick={toggleUploads}
+      >
+        {uploads ? 'on' : 'off'}
+      </Button>
       <span className='ms-4' />
       <Button
         size='sm'
@@ -170,7 +204,14 @@ const handleEditorChange = (value: unknown) =>
 /** Keyed by `editorKey`: each mount seeds the editor with the lab's value. */
 function EditorInstance({ dir }: { dir: ContentDir }) {
   const [seed] = useState(() => useLab.getState().value);
-  return <PlateEditor content={seed} dir={dir} onChange={handleEditorChange} />;
+  const uploads = useLab((s) => s.uploads);
+  return (
+    <MediaConfigContext.Provider
+      value={uploads ? LAB_MEDIA_CONFIG : mediaConfig}
+    >
+      <PlateEditor content={seed} dir={dir} onChange={handleEditorChange} />
+    </MediaConfigContext.Provider>
+  );
 }
 
 const EditorPane = memo(() => {
@@ -360,6 +401,7 @@ export default function EditorLab() {
       <Results />
       <RenderWriteGuard />
       <KnownIssues />
+      <PasteSamples />
       <ManualChecks />
     </main>
   );

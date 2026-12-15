@@ -1,0 +1,40 @@
+diff --git a/dist/BaseKbdPlugin-C5TGzG3P.js b/dist/BaseKbdPlugin-C5TGzG3P.js
+index f6fa440..b0a7abf 100644
+--- a/dist/BaseKbdPlugin-C5TGzG3P.js
++++ b/dist/BaseKbdPlugin-C5TGzG3P.js
+@@ -207,7 +207,7 @@ const BaseBoldPlugin = createSlatePlugin({
+ 			"700",
+ 			"bold"
+ 		] } }],
+-		query: ({ element }) => !someHtmlElement(element, (node$1) => node$1.style.fontWeight === "normal")
++		query: ({ element }) => !someHtmlElement(element, (node$1) => node$1.style?.fontWeight === "normal")
+ 	} } },
+ 	render: { as: "strong" }
+ }).extendTransforms(({ editor, type }) => ({ toggle: () => {
+@@ -241,7 +241,7 @@ const BaseItalicPlugin = createSlatePlugin({
+ 	node: { isLeaf: true },
+ 	parsers: { html: { deserializer: {
+ 		rules: [{ validNodeName: ["EM", "I"] }, { validStyle: { fontStyle: "italic" } }],
+-		query: ({ element }) => !someHtmlElement(element, (node$1) => node$1.style.fontStyle === "normal")
++		query: ({ element }) => !someHtmlElement(element, (node$1) => node$1.style?.fontStyle === "normal")
+ 	} } },
+ 	render: { as: "em" }
+ }).extendTransforms(({ editor, type }) => ({ toggle: () => {
+@@ -260,7 +260,7 @@ const BaseStrikethroughPlugin = createSlatePlugin({
+ 			"DEL",
+ 			"STRIKE"
+ 		] }, { validStyle: { textDecoration: "line-through" } }],
+-		query: ({ element }) => !someHtmlElement(element, (node$1) => node$1.style.textDecoration === "none")
++		query: ({ element }) => !someHtmlElement(element, (node$1) => node$1.style?.textDecoration === "none")
+ 	} } },
+ 	render: { as: "s" },
+ 	rules: { selection: { affinity: "directional" } }
+@@ -302,7 +302,7 @@ const BaseUnderlinePlugin = createSlatePlugin({
+ 	node: { isLeaf: true },
+ 	parsers: { html: { deserializer: {
+ 		rules: [{ validNodeName: ["U"] }, { validStyle: { textDecoration: ["underline"] } }],
+-		query: ({ element }) => !someHtmlElement(element, (node$1) => node$1.style.textDecoration === "none")
++		query: ({ element }) => !someHtmlElement(element, (node$1) => node$1.style?.textDecoration === "none")
+ 	} } },
+ 	render: { as: "u" }
+ }).extendTransforms(({ editor, type }) => ({ toggle: () => {

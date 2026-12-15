@@ -12,6 +12,8 @@ interface FieldArrayItemActionsProps {
   index: number;
   onRemove?: (index: number) => void;
   showDragHandle?: boolean;
+  /** No delete button: the form is disabled. */
+  readOnly?: boolean;
   /** The row's own toggles, placed before the delete button. */
   children?: ReactNode;
   className?: string;
@@ -21,6 +23,7 @@ const FieldArrayItemActions = ({
   index,
   onRemove,
   showDragHandle,
+  readOnly,
   children,
   className,
 }: FieldArrayItemActionsProps) => {
@@ -30,14 +33,16 @@ const FieldArrayItemActions = ({
     <div className={cn('flex items-center justify-between', className)}>
       <div className='flex items-center gap-3'>
         {children}
-        <Button
-          variant='destructiveGhost'
-          size='icon'
-          aria-label='حذف'
-          onClick={handleRemove}
-        >
-          <Icon icon='solar:trash-bin-trash-linear' className='size-5' />
-        </Button>
+        {!readOnly && (
+          <Button
+            variant='destructiveGhost'
+            size='icon'
+            aria-label='حذف'
+            onClick={handleRemove}
+          >
+            <Icon icon='solar:trash-bin-trash-linear' className='size-5' />
+          </Button>
+        )}
       </div>
       {showDragHandle && (
         <SortableListHandle asChild>

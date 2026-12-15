@@ -74,7 +74,7 @@ import { markTwoFactorProven } from './trusted-device';
 /** The plugin's TOTP secret length; applies to new enrolments only. */
 const TOTP_SECRET_LENGTH = 32;
 
-/** Baked into every enrolled authenticator; changing it re-enrols every user. */
+/** Shown beside the account in an authenticator app, and the passkey relying-party name. */
 export const TOTP_ISSUER = 'Dashboard';
 
 export const TOTP_ENROLMENT_MAX_AGE_S = 600;

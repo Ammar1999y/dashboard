@@ -117,9 +117,8 @@ const Combobox = React.forwardRef(
         : never;
     const [value, setValue] = useControllableState<ComboboxValue<T>>({
       prop: valueProp as ComboboxValue<T>,
-      defaultProp: ((defaultValue ?? type === 'multiple')
-        ? []
-        : '') as ComboboxValue<T>,
+      defaultProp: (defaultValue ??
+        (type === 'multiple' ? [] : '')) as ComboboxValue<T>,
       onChange: onValueChange as (value: ComboboxValue<T>) => void,
     });
     const [inputValue, setInputValue] = useControllableState({
@@ -310,6 +309,13 @@ export const ComboboxTagGroupItemRemove = React.forwardRef<
 });
 ComboboxTagGroupItemRemove.displayName = 'ComboboxTagGroupItemRemove';
 
+/**
+ * ⚠️ The input keeps cmdk's own `id`: never give it (or an `asChild` child) an
+ * `id` of its own, which wins over cmdk's. Whenever the highlighted option
+ * changes, cmdk refocuses its input by that id, and finding none it focuses
+ * the list instead, so typing loses the input. Name it with the root's
+ * `label`, not a `<label htmlFor>`.
+ */
 const ComboboxInput = React.forwardRef<
   React.ElementRef<typeof CommandPrimitive.Input>,
   Omit<
@@ -361,8 +367,10 @@ const ComboboxInput = React.forwardRef<
         if (!open) {
           onOpenChange(true);
         }
-        // Schedule input value change to the next tick.
-        setTimeout(() => onInputValueChange(search, 'inputChange'), 0);
+        // In the same event, or React puts the controlled input back to its
+        // old text until the state catches up: the caret jumps to the end and
+        // an IME composition breaks.
+        onInputValueChange(search, 'inputChange');
         if (!search && type === 'single') {
           onValueChange('');
         }

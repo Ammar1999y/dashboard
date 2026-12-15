@@ -51,7 +51,6 @@ Settings has no back-end route yet. Its entries live beside the page (`component
 | `lib/two-factor-model.ts`       | pure second-factor rules: offered methods, TOTP, backup codes, strands checks (the sign-in challenge reads these)                                                                                                                                      |
 | `lib/two-factor.ts`             | the store-bound half: session user, proof check, short-lived proofs, code send/verify, revocations                                                                                                                                                     |
 | `handlers/sessions.ts`          | a user's sessions (cursor-paged list, revoke) and the administrator's two-factor reset                                                                                                                                                                 |
-| `handlers/preferences.ts`       | the signed-in user's saved appearance                                                                                                                                                                                                                  |
 | `handlers/permissions.ts`       | roles picker, permissions list (server-paged) and CRUD                                                                                                                                                                                                 |
 | `handlers/content.ts`           | settings (no back-end yet)                                                                                                                                                                                                                             |
 | `handlers/media.ts`             | `POST /api/upload/file`, as the server admits files                                                                                                                                                                                                    |
@@ -93,11 +92,9 @@ A second factor is served only where the build's switches say so: set `NEXT_PUBL
 - Rate limits are not modelled. `mockApi.fail('/api/dash/media/files', 429, 'رسالة', 5)` answers 429 with `Retry-After: 5`, which the upload dialog waits out.
 - A stored image shows its own bytes only up to 64 KiB, and a card with its extension otherwise: every row is saved in `localStorage`. Dimensions and blurhash are not computed. The download link is the file's own URL.
 
-## User sessions and preferences
+## User sessions
 
 `handlers/sessions.ts` answers a user's sessions as the server does: keyset pages by `cursor` and `limit`, the signed-in session listed as the current one on its owner's list, and `revokeAll` also clearing the user's trusted devices. The seed gives `user1@gmail.com` 120 sessions, so the list pages three times; `admin@gmail.com` has three besides the current one. The mocks sign in one session, so ending a user's sessions removes their listed ones and, for the signed-in user's own reset, signs the mocks out. The two-factor reset clears the user's state in `lib/two-factor.ts`.
-
-`handlers/preferences.ts` keeps one document per user: a user who never saved reads the defaults with `updatedAt: null`.
 
 ## Testing UI states from the browser console
 

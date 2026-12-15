@@ -9,6 +9,7 @@ import {
 } from '@app/shared/messages/common';
 import { contactKindOf } from '@app/shared/validation/enums';
 
+import { RATE_LIMIT_ENABLED } from '@/lib/env.server';
 import { getClientIp } from '@/lib/http/client-ip';
 import { serviceBusy } from '@/lib/http/response';
 
@@ -139,6 +140,9 @@ export async function enforceIpRateLimit(
     headers: Headers;
   }
 ): Promise<void> {
+  // Before `ipIdentifier`: with nothing to key, a missing client IP is no
+  // reason to refuse.
+  if (!RATE_LIMIT_ENABLED) return;
   const { headers, ...limit } = opts;
   const identifier = ipIdentifier(headers);
   await enforceRateLimit({ ...limit, identifier });

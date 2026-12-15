@@ -473,6 +473,8 @@ describe('an SVG that binds extra prefixes to the SVG namespace', () => {
     return new window.DOMParser().parseFromString(output, 'image/svg+xml');
   };
 
+  // The first call here boots the SVG worker (jsdom, svgo, DOMPurify): near
+  // the default 5 s on a loaded machine.
   test('an Inkscape 1.x file is accepted with its gradient intact and no svg: prefix', async () => {
     const { cleanedSvg, stored } = await pipeline(inkscape);
 
@@ -497,7 +499,7 @@ describe('an SVG that binds extra prefixes to the SVG namespace', () => {
       )
     ).toBe(true);
     expect(doc.querySelectorAll('stop').length).toBeGreaterThanOrEqual(2);
-  });
+  }, 20_000);
 
   test('prefixed svg: children are stored unprefixed', async () => {
     const { cleanedSvg, stored } = await pipeline(

@@ -126,32 +126,37 @@ const VerticalItem = memo(
 );
 VerticalItem.displayName = 'VerticalItem';
 
-const VerticalSection = memo(({ section }: { section: NavSection }) => (
-  <Collapsible defaultOpen className='p-1'>
-    {section.name && (
-      <CollapsibleTrigger asChild>
-        <Button
-          variant='none'
-          size='none'
-          className='group/section relative inline-flex w-full items-center justify-start py-2 pe-2 ps-3 text-muted-foreground transition-all duration-300 ease-in-out hover:ps-5 hover:text-foreground'
-        >
-          <Icon
-            icon='solar:alt-arrow-down-linear'
-            className='absolute inline-flex size-4 shrink-0 rotate-90 opacity-0 transition-all duration-300 ease-in-out group-hover/section:opacity-100 group-data-[state=open]/section:rotate-0 ltr:left-1 rtl:right-1'
-          />
-          <span className='text-xs'>{section.name}</span>
-        </Button>
-      </CollapsibleTrigger>
-    )}
-    <CollapsibleContent className='p-1'>
-      <ul className='flex w-full flex-col gap-1'>
-        {visibleNavItems(section.items).map((item) => (
-          <VerticalItem key={item.path} item={item} depth={1} />
-        ))}
-      </ul>
-    </CollapsibleContent>
-  </Collapsible>
-));
+const VerticalSection = memo(({ section }: { section: NavSection }) => {
+  const items = visibleNavItems(section.items);
+  // A section of hidden pages only would show its heading over nothing.
+  if (items.length === 0) return null;
+  return (
+    <Collapsible defaultOpen className='p-1'>
+      {section.name && (
+        <CollapsibleTrigger asChild>
+          <Button
+            variant='none'
+            size='none'
+            className='group/section relative inline-flex w-full items-center justify-start py-2 pe-2 ps-3 text-muted-foreground transition-all duration-300 ease-in-out hover:ps-5 hover:text-foreground'
+          >
+            <Icon
+              icon='solar:alt-arrow-down-linear'
+              className='absolute inline-flex size-4 shrink-0 rotate-90 opacity-0 transition-all duration-300 ease-in-out group-hover/section:opacity-100 group-data-[state=open]/section:rotate-0 ltr:left-1 rtl:right-1'
+            />
+            <span className='text-xs'>{section.name}</span>
+          </Button>
+        </CollapsibleTrigger>
+      )}
+      <CollapsibleContent className='p-1'>
+        <ul className='flex w-full flex-col gap-1'>
+          {items.map((item) => (
+            <VerticalItem key={item.path} item={item} depth={1} />
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+});
 VerticalSection.displayName = 'VerticalSection';
 
 export const NavVertical = memo(({ data }: NavProps) => (

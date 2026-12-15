@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 
-import { DataTable } from '@/components/ui/data-table';
+import { DataTable, DataTablePageHeader } from '@/components/ui/data-table';
 
-import { useResourceAccess } from '../shared/access';
+import { ForbiddenState, useResourceAccess } from '../shared/access';
 import { columns } from './columns';
 import { permissionEntity } from './entity';
 
@@ -17,6 +17,13 @@ export default function PermissionsList() {
     [canCreate]
   );
 
+  if (!can('view'))
+    // `create` is granted without `view`: the page is the way to the form.
+    return cta ? (
+      <DataTablePageHeader title='إدارة الصلاحيات' cta={cta} />
+    ) : (
+      <ForbiddenState />
+    );
   return (
     <DataTable
       title='إدارة الصلاحيات'

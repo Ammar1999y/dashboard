@@ -5,10 +5,10 @@ import { roles } from '@/db/schema';
 
 import { listRoles } from '@app/shared/api/users';
 import { MSG_FETCH_ERROR, MSG_FETCHED } from '@app/shared/messages/common';
+import { actorCoversRows } from '@app/shared/permissions/scope';
 
 import { bind } from '@/lib/http/binding';
 import { standardScopeFilter } from '@/lib/permissions/roles';
-import { actorCoversTargetRole } from '@/lib/users/target-user';
 
 export const listRolesBinding = bind(listRoles, {
   permission: { resource: 'permissions', action: 'view' },
@@ -40,9 +40,7 @@ export const listRolesBinding = bind(listRoles, {
     return {
       message: MSG_FETCHED,
       data: activeRoles
-        .filter((role) =>
-          actorCoversTargetRole(permissions, role.rolePermissions)
-        )
+        .filter((role) => actorCoversRows(permissions, role.rolePermissions))
         .map(({ id, roleName }) => ({ id, roleName })),
     };
   },

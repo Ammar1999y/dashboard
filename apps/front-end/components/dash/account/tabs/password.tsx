@@ -19,8 +19,8 @@ import { changePasswordFormSchema } from '@/utils/validation/account';
 
 import TurnstileWidget from '@/components/dash/auth/turnstile';
 import { Form } from '@/components/form/form';
+import FormNewPassword from '@/components/form/form-new-password';
 import FormPassword from '@/components/form/form-password';
-import PasswordStrength from '@/components/form/password-strength';
 import SubmitButton, { SubmitLabel } from '@/components/form/submit-button';
 
 import { SectionCard } from '../section-card';
@@ -59,15 +59,11 @@ export const PasswordSection = memo(() => {
             label='كلمة المرور الحالية'
             tip={MSG_CURRENT_PASSWORD_OPTIONAL}
           />
-          <div>
-            <FormPassword
-              name='newPassword'
-              label='كلمة المرور الجديدة'
-              autoComplete='new-password'
-              required
-            />
-            <PasswordStrength name='newPassword' />
-          </div>
+          <FormNewPassword
+            name='newPassword'
+            label='كلمة المرور الجديدة'
+            required
+          />
           <TurnstileWidget />
           <SubmitButton>
             <SubmitLabel pending='جاري التغيير...'>

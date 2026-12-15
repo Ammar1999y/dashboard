@@ -1,3 +1,4 @@
+import '@/lib/polyfills';
 // Before anything that builds a zod schema: it sets `jitless`.
 import '@/lib/zod-locale';
 // import 'lenis/dist/lenis.css';

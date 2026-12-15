@@ -101,7 +101,7 @@ const DataTablePagination = memo(({ pageCount }: { pageCount: number }) => {
         </Button>
       </div>
 
-      <Select value={perPage.toString()} onValueChange={handlePageSizeChange}>
+      <Select value={String(perPage)} onValueChange={handlePageSizeChange}>
         <SelectTrigger className='!h-9 w-32 border-border'>
           <SelectValue />
         </SelectTrigger>

@@ -26,6 +26,11 @@ import {
 import { hasErrorCode, hasErrorStatus } from '@/lib/api/fetch';
 import { isCommitted } from '@/lib/api/mutation';
 import {
+  checkSession,
+  SessionChangedError,
+  sessionSignal,
+} from '@/lib/auth/session-scope';
+import {
   createFolder,
   moveSelection,
   renameFile,
@@ -303,7 +308,8 @@ async function targetExists(ctx: MediaContext, target: EntityID) {
  * Moves `entries` into `target`, files and folders together, in runs of the
  * route's size, each run all or nothing. What a refusal names as its blockers
  * fails and the rest of the run is sent again; a 404 names nothing, so it
- * sorts what is gone from what is not.
+ * sorts what is gone from what is not. A switch of account stops them all,
+ * rejecting with `SessionChangedError`.
  */
 async function moveCore(
   ctx: MediaContext,
@@ -312,6 +318,7 @@ async function moveCore(
   onStep?: (done: number, total: number) => void
 ): Promise<MoveResult> {
   const { queryClient } = ctx;
+  const session = sessionSignal();
   const result: MoveResult = { moved: [], failed: [], gone: [], errors: [] };
   const runs = chunk(
     entries.map(({ key }) => key),
@@ -346,7 +353,10 @@ async function moveCore(
   const send = (keys: readonly ItemKey[]) => {
     const selection = selectionOf(keys);
     return whileSelectionBusy(selection, () =>
-      retryWhileBusy(() => moveSelection(queryClient, selection, destination))
+      retryWhileBusy(() => {
+        checkSession(session);
+        return moveSelection(queryClient, selection, destination);
+      })
     );
   };
 
@@ -358,6 +368,7 @@ async function moveCore(
         result.moved.push(...pending);
         return;
       } catch (error) {
+        if (error instanceof SessionChangedError) throw error;
         if (isCommitted(error)) {
           result.moved.push(...pending);
           return;
@@ -441,7 +452,7 @@ export async function pasteInto(
   confirmFoldersOnly: (folders: number, files: number) => Promise<boolean>
 ) {
   const clip = getClip();
-  if (!clip || clip.busy) return;
+  if (!clip || clip.busy || !ctx.access.canEdit) return;
   const verdict = pasteVerdict(ctx, target);
   if (!verdict.ok) {
     toast.error(verdict.reason);
@@ -467,6 +478,9 @@ export async function pasteInto(
         }))
       )
     );
+  } catch (error) {
+    if (error instanceof SessionChangedError) return;
+    throw error;
   } finally {
     useClip.setState(({ clip: current }) => ({
       clip: current && { ...current, busy: false, step: null },
@@ -516,7 +530,13 @@ export async function dropMove(
     return;
   }
   noteSplit(verdict.move);
-  const result = await trackBusy(() => moveCore(ctx, verdict.move, target));
+  let result: MoveResult;
+  try {
+    result = await trackBusy(() => moveCore(ctx, verdict.move, target));
+  } catch (error) {
+    if (error instanceof SessionChangedError) return;
+    throw error;
+  }
   setClip(
     withoutGone(
       getClip(),

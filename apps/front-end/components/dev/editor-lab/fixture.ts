@@ -260,8 +260,9 @@ export const FIXTURE_TYPES = [
 
 /** A long document, for scrolling and export timing. */
 export function createStressFixture(blocks = 300): Value {
-  const base = createFixture();
-  return Array.from({ length: blocks }, (_, index) =>
-    structuredClone(base[index % base.length])
-  ).filter((node) => node !== undefined);
+  // A JSON copy, not `structuredClone`: the lab also runs on Chrome 88.
+  const base = createFixture().map((node) => JSON.stringify(node));
+  return Array.from({ length: blocks }, (_, index) => base[index % base.length])
+    .filter((node) => node !== undefined)
+    .map((node): Value[number] => JSON.parse(node));
 }

@@ -1,3 +1,4 @@
+import type { RowActions } from '../responses/permissions';
 import type { EntityID } from '../types';
 import type {
   AccessScope,
@@ -94,33 +95,77 @@ export function actorHoldsAction(
   return !!superseding && actorPagePerms?.[superseding] === true;
 }
 
+/**
+ * Whether the actor holds every grant `targetPermissions` confers: what a role
+ * may be given by them, and which roles, and users holding them, they may act
+ * on. The one comparison every check of either kind makes.
+ */
+export function actorCovers(
+  actorPermissions: ActorPermissions,
+  targetPermissions: PagePermissions
+): boolean {
+  return targetPermissions.every((target) =>
+    Object.entries(target.permissions).every(
+      ([action, granted]) =>
+        granted !== true ||
+        actorHoldsAction(actorPermissions[target.name], action)
+    )
+  );
+}
+
 export function validatePermissionScope(
   actorPermissions: ActorPermissions,
   targetPermissions: PagePermissions
 ): void {
-  for (const target of targetPermissions) {
-    const actorPagePerms = actorPermissions[target.name];
-
-    for (const [action, granted] of Object.entries(target.permissions)) {
-      if (granted === true && !actorHoldsAction(actorPagePerms, action))
-        throw new CustomError(
-          MSG_CANNOT_GRANT_UNOWNED_PERMISSIONS,
-          HTTP_STATUS.FORBIDDEN
-        );
-    }
-  }
+  if (!actorCovers(actorPermissions, targetPermissions))
+    throw new CustomError(
+      MSG_CANNOT_GRANT_UNOWNED_PERMISSIONS,
+      HTTP_STATUS.FORBIDDEN
+    );
 }
+
+const pagesOf = (rows: PermissionRows): PagePermissions =>
+  rows.map((p) => ({
+    name: p.pageName as DashboardPage,
+    permissions: (p.permissions || {}) as Record<string, boolean>,
+  }));
+
+/** `actorCovers` over stored `role_permissions` rows. */
+export const actorCoversRows = (
+  actorPermissions: ActorPermissions,
+  rows: PermissionRows
+): boolean => actorCovers(actorPermissions, pagesOf(rows));
 
 /** `validatePermissionScope` over stored `role_permissions` rows. */
 export function assertRowsWithinScope(
   actorPermissions: ActorPermissions,
   rows: PermissionRows
 ): void {
-  validatePermissionScope(
-    actorPermissions,
-    rows.map((p) => ({
-      name: p.pageName as DashboardPage,
-      permissions: (p.permissions || {}) as Record<string, boolean>,
-    }))
-  );
+  validatePermissionScope(actorPermissions, pagesOf(rows));
+}
+
+/**
+ * What the caller may do to one listed user or role, as its write route decides
+ * before it locks anything: the page's grant in the scope that reaches the row
+ * (an `own` grant, only what the caller created), when `covered`, the caller
+ * holds every grant the row's role confers. `self`: the caller's own account or
+ * role, which neither route lets them edit or delete.
+ */
+export function rowActions(
+  actorPermissions: ActorPermissions,
+  actorUserId: EntityID,
+  resource: 'users' | 'permissions',
+  row: { createdBy: EntityID | null; covered: boolean; self: boolean }
+): RowActions {
+  const holds = (action: AllScopedAction) =>
+    !row.self &&
+    row.covered &&
+    holdsActionOn(
+      actorPermissions,
+      resource,
+      action,
+      row.createdBy,
+      actorUserId
+    );
+  return { canEdit: holds('edit'), canDelete: holds('delete') };
 }

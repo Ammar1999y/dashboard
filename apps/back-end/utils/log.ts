@@ -10,6 +10,7 @@ const LOG_MAX_DEPTH = 4;
 const LOG_MAX_ITEMS = 20;
 const LOG_MAX_KEYS = 30;
 const LOG_MAX_STRING = 256;
+const ELLIPSIS = '\u{2026}';
 const LOG_REDACTED = '[redacted]';
 
 /**
@@ -107,7 +108,7 @@ function stripLogControlChars(value: string): string {
 function clampLogString(value: string): string {
   const clean = stripLogControlChars(value);
   return clean.length > LOG_MAX_STRING
-    ? clean.slice(0, LOG_MAX_STRING - 1) + '\u{2026}'
+    ? clean.slice(0, LOG_MAX_STRING - 1) + ELLIPSIS
     : clean;
 }
 

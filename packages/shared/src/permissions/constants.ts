@@ -169,6 +169,28 @@ export const DEFAULT_PAGE_PERMISSIONS: Array<{
   },
 ];
 
+export interface PageAction {
+  page: DashboardPage;
+  action: PermissionAction;
+}
+
+/**
+ * A grant that is no use without one on another page: a role is refused the
+ * first without the second. `users.create`'s form must pick a role, and the
+ * role list (`GET /api/dash/roles`) takes `permissions.view`. The all-scope
+ * grant, not `viewOwn`: a role list of only the roles one created is empty for
+ * a user who may not create roles.
+ */
+export const PAGE_PREREQUISITES: readonly {
+  grant: PageAction;
+  requires: PageAction;
+}[] = [
+  {
+    grant: { page: 'users', action: 'create' },
+    requires: { page: 'permissions', action: 'view' },
+  },
+];
+
 export function getAvailablePermissions(
   pageName: DashboardPage
 ): PermissionAction[] {

@@ -163,7 +163,7 @@ export const labColumns: ColumnDef<DataTableFeatures, LabRow>[] = [
   {
     id: LAB_ACTIONS_COLUMN,
     header,
-    meta: { label: 'actions' },
+    meta: { label: 'actions', grow: false },
     enableHiding: false,
     enableSorting: false,
     enableColumnFilter: false,

@@ -7,6 +7,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { compareCodeUnits } from '@/utils/text';
 
+import { PLAIN_OUTPUT_ENV } from '../helpers/plain-output';
 import {
   BUN_TEST_VALUE_FLAGS,
   splitForwardedArguments,
@@ -48,6 +49,7 @@ describe('splitForwardedArguments', () => {
 
 test('the value-taking flags are the ones `bun test --help` lists', async () => {
   const help = Bun.spawn([process.execPath, 'test', '--help'], {
+    env: PLAIN_OUTPUT_ENV,
     stdout: 'pipe',
     stderr: 'pipe',
   });

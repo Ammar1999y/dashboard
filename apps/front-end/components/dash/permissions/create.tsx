@@ -15,8 +15,9 @@ import { DEFAULT_PERMISSION } from '@/utils/validation/permissions';
 
 import { Form } from '@/components/form/form';
 
-import { RequireGrant } from '../shared/access';
+import { RequireGrant, useResourceAccess } from '../shared/access';
 import { FormHeader } from '../shared/form-header';
+import { createdRowActions } from '../shared/row-actions';
 import { useEntityMutations } from '../shared/use-entity-mutations';
 import { cacheRoleOption } from './cache';
 import { permissionEntity, ROLE_OPTIONS_KEY } from './entity';
@@ -41,6 +42,7 @@ function CreatePermissionForm() {
     defaultValues: DEFAULT_PERMISSION,
   });
   const { create } = useEntityMutations<PermissionClient>(permissionEntity);
+  const { can } = useResourceAccess(permissionEntity.resource);
 
   const onSubmit = useCallback(
     (data: CreatePermissionOutput) =>
@@ -51,11 +53,12 @@ function CreatePermissionForm() {
           ...created,
           description: data.description ?? null,
           usersCount: 0,
+          ...createdRowActions(can),
         }),
         (row) => cacheRoleOption(queryClient, row),
         () => void queryClient.invalidateQueries({ queryKey: ROLE_OPTIONS_KEY })
       ),
-    [create, queryClient]
+    [can, create, queryClient]
   );
 
   return (

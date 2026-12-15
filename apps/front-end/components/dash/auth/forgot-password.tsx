@@ -29,9 +29,8 @@ import { codeCaptchaFormSchema } from '@/utils/validation/auth';
 import { Button } from '@/components/ui/button';
 import { Link } from '@/components/ui/link';
 import { Form } from '@/components/form/form';
+import FormNewPassword from '@/components/form/form-new-password';
 import FormOtp from '@/components/form/form-otp';
-import FormPassword from '@/components/form/form-password';
-import PasswordStrength from '@/components/form/password-strength';
 import SubmitButton, { SubmitLabel } from '@/components/form/submit-button';
 
 import AuthPage from './auth-page';
@@ -103,15 +102,11 @@ const ResetForm = memo(
       <Form methods={methods} onSubmit={onSubmit} className='mt-6 space-y-6'>
         <FormOtp name='code' label='رمز التحقق' autoFocus required />
 
-        <div>
-          <FormPassword
-            name='newPassword'
-            label='كلمة المرور الجديدة'
-            autoComplete='new-password'
-            required
-          />
-          <PasswordStrength name='newPassword' />
-        </div>
+        <FormNewPassword
+          name='newPassword'
+          label='كلمة المرور الجديدة'
+          required
+        />
 
         <TurnstileWidget />
 

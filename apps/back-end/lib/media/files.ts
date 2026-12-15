@@ -207,7 +207,7 @@ export async function libraryTotals(): Promise<{
   files: number;
   bytes: number;
 }> {
-  const [row] = await dataTableDb
+  const [row = { folders: 0, files: 0, bytes: 0 }] = await dataTableDb
     .select({
       folders: sql<number>`(select count(*)::int from ${folders})`,
       files: sql<number>`count(*)::int`,
@@ -215,7 +215,7 @@ export async function libraryTotals(): Promise<{
     })
     .from(files)
     .where(and(eq(files.status, 'active'), mediaGoverned()));
-  return row ?? { folders: 0, files: 0, bytes: 0 };
+  return row;
 }
 
 /** What every route that returns a file sends. */

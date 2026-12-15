@@ -3,6 +3,9 @@ import type { PaginationMeta } from '@app/shared/types/api';
 import type { Query, QueryClient, QueryKey } from '@tanstack/react-query';
 
 import { replaceEqualDeep } from '@tanstack/react-query';
+import { recheckSession } from '@/lib/auth/client';
+
+import { isReadWithdrawn, isSessionRequired } from './fetch';
 
 /**
  * Keys for one entity. Lists and details sit under separate segments so a list
@@ -69,6 +72,19 @@ const isCachedList = (value: unknown): value is CachedList<unknown> =>
     'data' in value &&
     Array.isArray(value.data) &&
     'meta' in value);
+
+/**
+ * The query cache's `onError`. A read the server now refuses, no longer
+ * finds or answers as signed out (`isReadWithdrawn`) drops what the query held
+ * from before, so its error shows instead of data the user may no longer see.
+ * Any other failure, a network one included, keeps it. Signed out, the session
+ * is read again too, which takes a tab whose session ended to sign-in.
+ */
+export function dropWithdrawn(error: Error, query: Query<unknown, unknown>) {
+  if (isReadWithdrawn(error) && query.state.data !== undefined)
+    query.setState({ data: undefined, dataUpdatedAt: 0 });
+  if (isSessionRequired(error)) recheckSession();
+}
 
 /**
  * A patch is not a fetch: writing a query's data marks it fresh and clears its

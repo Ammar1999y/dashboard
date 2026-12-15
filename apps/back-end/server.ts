@@ -20,6 +20,7 @@ import {
   MIN_SQLITE_VERSION,
   nodeEnvVerdict,
   portVerdict,
+  rateLimitVerdict,
   sqliteVersionVerdict,
 } from './lib/startup';
 import packageManifest from './package.json';
@@ -39,6 +40,12 @@ function requirePort(): number {
   const verdict = portVerdict(process.env.PORT);
   if (!verdict.ok) fail(verdict.reason);
   return verdict.port;
+}
+
+function requireRateLimitSwitch(): boolean {
+  const verdict = rateLimitVerdict(process.env.RATE_LIMIT);
+  if (!verdict.ok) fail(verdict.reason);
+  return verdict.enabled;
 }
 
 function assertBunVersion(): void {
@@ -66,8 +73,9 @@ function assertSqliteVersion(): void {
 
 const nodeEnv = requireNodeEnv();
 const port = requirePort();
+const rateLimitEnabled = requireRateLimitSwitch();
 assertBunVersion();
-assertSqliteVersion();
+if (rateLimitEnabled) assertSqliteVersion();
 
 // Only now. Everything below this line reads a validated NODE_ENV.
 const { app, MAX_ROUTE_TIMEOUT_SECONDS } = await import('./app');
@@ -81,6 +89,7 @@ const { applicationPoolUsable, closeDatabase } = await import('./db');
 const { watchApplicationPool } = await import('./lib/pool-watchdog');
 const { stopSvgWorker } = await import('./lib/media/image/svg-jobs');
 const { scheduleWhenOwner } = await import('./lib/maintenance/ownership');
+const { startSchedule } = await import('./lib/maintenance/schedule');
 const { tryAcquireWriterLock } = await import('./lib/sqlite/writer-lock');
 const { SQLITE_DIR } = await import('./lib/env.server');
 const {
@@ -101,12 +110,13 @@ const SHUTDOWN_TIMEOUT_MS = shutdownTimeoutMs({
 
 // Before listening: a broken SQLITE_DIR must fail the boot, not a bound port.
 const claimWriterLock = () => tryAcquireWriterLock(SQLITE_DIR);
-let writerLock: ReturnType<typeof claimWriterLock>;
-try {
-  writerLock = claimWriterLock();
-} catch (error) {
-  fail(error instanceof Error ? error.message : String(error));
-}
+let writerLock: ReturnType<typeof claimWriterLock> = null;
+if (rateLimitEnabled)
+  try {
+    writerLock = claimWriterLock();
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
 
 app.listen({ port, idleTimeout: IDLE_TIMEOUT_SECONDS }, (server) => {
   logLine('log', {
@@ -115,6 +125,7 @@ app.listen({ port, idleTimeout: IDLE_TIMEOUT_SECONDS }, (server) => {
     hostname: server.hostname,
     env: nodeEnv,
     bun: bunVersion,
+    rateLimit: rateLimitEnabled ? 'on' : 'off',
     idleTimeoutSeconds: IDLE_TIMEOUT_SECONDS,
     maxRouteTimeoutSeconds: MAX_ROUTE_TIMEOUT_SECONDS,
     maxRequestBodyBytes: MAX_REQUEST_BODY_BYTES,
@@ -138,7 +149,11 @@ const stopServer = (budgetMs: number) =>
     error: (line) => logLine('error', line),
   });
 
-const schedule = scheduleWhenOwner(writerLock, claimWriterLock);
+// With SQLite off no process owns a directory, and every job left acts on
+// PostgreSQL or R2, elected per firing, so each process starts it.
+const schedule = rateLimitEnabled
+  ? scheduleWhenOwner(writerLock, claimWriterLock)
+  : { ...startSchedule(), release: () => {} };
 
 const shutdown = createShutdown(
   {

@@ -272,6 +272,12 @@ interface DialogOptions<T> {
    * without one can opt in.
    */
   restoreFromUrl?: void extends T ? boolean : never;
+  /**
+   * Runs with each payload as it leaves, whatever the way: a close, another
+   * payload opened over it, a page change, a reset. For a payload someone
+   * awaits, so no way out leaves them waiting; it must ignore a second answer.
+   */
+  onLeave?: (payload: T) => void;
 }
 
 /** The part `StoreDialog` binds, which does not depend on the payload. */
@@ -291,6 +297,12 @@ export interface DialogStore<T> extends DialogControls {
   usePayload: () => T | null;
   /** The live payload, `null` once closed. For handlers, which never render. */
   getPayload: () => T | null;
+  /**
+   * Closes and drops the payload `close` keeps for the exit animation: for one
+   * that must not outlive its owner, such as a secret or a callback bound to
+   * the account or the library that opened it.
+   */
+  reset: () => void;
 }
 
 /**
@@ -301,7 +313,7 @@ export interface DialogStore<T> extends DialogControls {
 export function createDialog<T = void>(
   options: DialogOptions<T> = {}
 ): DialogStore<T> {
-  const { urlId, restoreFromUrl } = options;
+  const { urlId, restoreFromUrl, onLeave } = options;
 
   const useStore = create<{
     state: { payload: T } | null;
@@ -319,7 +331,9 @@ export function createDialog<T = void>(
   function hide(): boolean {
     const index = openDialogs.indexOf(entry);
     if (index !== -1) openDialogs.splice(index, 1);
+    const left = useStore.getState().state;
     useStore.setState({ state: null });
+    if (left) onLeave?.(left.payload);
     return index !== -1;
   }
 
@@ -333,8 +347,10 @@ export function createDialog<T = void>(
           ? focused
           : null;
     }
+    const replaced = useStore.getState().state;
     useStore.setState({ state: { payload }, rendered: payload });
     if (isOpening && urlId) pushDialogEntry();
+    if (replaced && replaced.payload !== payload) onLeave?.(replaced.payload);
   }
 
   const close = () => {
@@ -361,6 +377,11 @@ export function createDialog<T = void>(
     getPayload: () => {
       const { state } = useStore.getState();
       return state ? state.payload : null;
+    },
+    reset: () => {
+      close();
+      opener = null;
+      useStore.setState({ rendered: null });
     },
     restoreFocus: (event) => {
       const target = opener;

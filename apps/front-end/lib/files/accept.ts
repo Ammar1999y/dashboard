@@ -28,12 +28,13 @@ export interface InputType {
 
 /**
  * Raster inputs the server does not store but `prepareFile` re-encodes to one
- * it does.
+ * it does. A TIFF is decoded in the browser, as the server cannot read one.
  */
 const CONVERTIBLE_IMAGES = [
   ['image/jpeg', ['.jpeg', '.jpg']],
   ['image/heif', ['.heif']],
   ['image/heic', ['.heic']],
+  ['image/tiff', ['.tif', '.tiff']],
 ] as const;
 
 function preparationOf(mimeType: string, kind: FileKind): Preparation {
@@ -83,12 +84,15 @@ export function resolveFileType(file: File): string {
 }
 
 /**
- * MiB, of the picked file. A raster is re-encoded under the server's
- * `MAX_IMAGE_SIZE`, so a larger photo is still accepted; the others are held
- * to the limit the server applies to them.
+ * MiB, of the picked file. A raster is drawn down and re-encoded under the
+ * server's `MAX_IMAGE_SIZE` in the browser, so its limit only keeps the file
+ * itself off the tab's memory (`MAX_RASTER_PIXELS` and `MAX_TIFF_PIXELS`
+ * bound the decode) and is set for camera and scanner originals. The others
+ * are held to the limit the server applies to them. The editor's
+ * `uploadConfig` must stay at or above these.
  */
 export const INPUT_MAX_SIZE_MB: Readonly<Record<Preparation, number>> = {
-  raster: 5,
+  raster: 200,
   svg: SVG_MAX_SIZE,
   document: MAX_DOCUMENT_SIZE_MB,
 };

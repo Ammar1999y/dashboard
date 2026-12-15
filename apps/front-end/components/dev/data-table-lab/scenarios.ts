@@ -234,34 +234,111 @@ function sortByName(note: NoteFn) {
   ]);
 }
 
-async function dragResize(columnId: string, deltaPx: number) {
+const handleOf = (columnId: string) => {
   const handle = headOf(columnId)?.querySelector('.resize-handler');
   if (!handle) throw new Error(`resize handle of ${columnId} not found`);
+  return handle;
+};
+
+const handleX = (columnId: string) => {
+  const rect = handleOf(columnId).getBoundingClientRect();
+  return rect.left + rect.width / 2;
+};
+
+/** Widens by `deltaPx` (leftwards, the table is RTL); 0 is a press with no move. */
+async function dragResize(columnId: string, deltaPx: number) {
+  const handle = handleOf(columnId);
   const rect = handle.getBoundingClientRect();
   const x = rect.left + rect.width / 2;
   const y = rect.top + rect.height / 2;
-  handle.dispatchEvent(
-    new MouseEvent('mousedown', { bubbles: true, clientX: x, clientY: y })
-  );
-  const steps = 4;
+  handle.dispatchEvent(new PointerEvent('pointerdown', pointer(x, y, 1)));
+  const steps = deltaPx === 0 ? 0 : 4;
   for (let i = 1; i <= steps; i++) {
     await frame();
     document.dispatchEvent(
-      new MouseEvent('mousemove', {
-        bubbles: true,
-        clientX: x - (deltaPx * i) / steps,
-        clientY: y,
-      })
+      new PointerEvent('pointermove', pointer(x - (deltaPx * i) / steps, y, 1))
     );
   }
   document.dispatchEvent(
-    new MouseEvent('mouseup', {
-      bubbles: true,
-      clientX: x - deltaPx,
-      clientY: y,
-    })
+    new PointerEvent('pointerup', pointer(x - deltaPx, y, 0))
+  );
+  await frame();
+}
+
+const renderedWidth = (columnId: string) => {
+  const head = headOf(columnId);
+  if (!head) throw new Error(`header of ${columnId} not found`);
+  return head.getBoundingClientRect().width;
+};
+
+const container = () => {
+  const el = root().querySelector<HTMLElement>('[data-slot="table-container"]');
+  if (!el) throw new Error('table container not found');
+  return el;
+};
+
+const setLabWidth = async (width: string) => {
+  root().style.width = width;
+  await frame();
+};
+
+const near = (check: string, actual: number, expected: number): Mismatch[] =>
+  Math.abs(actual - expected) <= 1
+    ? []
+    : [
+        {
+          check,
+          detail: `${actual.toFixed(2)}, expected ${expected.toFixed(2)}`,
+        },
+      ];
+
+const expectation = (detail: string): Mismatch[] => [
+  { check: 'scenario expectation', detail },
+];
+
+const expectOwnSize = (columnId: string, own: boolean): Mismatch[] =>
+  Object.hasOwn(columnStore().getState().columnSizing, columnId) === own
+    ? []
+    : expectation(
+        `${columnId} ${own ? 'has no width of its own' : 'still has a width of its own'}`
+      );
+
+/** `true`: the table spans the container exactly; `false`: it overflows it. */
+function expectFilled(filled: boolean): Mismatch[] {
+  const el = container();
+  const overflows = el.scrollWidth > el.clientWidth + 1;
+  if (overflows === !filled) return [];
+  return expectation(
+    `table ${el.scrollWidth}px in a ${el.clientWidth}px container, expected it to ${filled ? 'fill' : 'overflow'} it`
   );
 }
+
+// RTL: role sits to the left of name, with no gap and no overlap.
+function pinnedSideBySide(where: 'header' | 'body'): Mismatch[] {
+  const scope =
+    where === 'header'
+      ? root().querySelector('[data-slot="table-header"]')
+      : root().querySelector(
+          ':scope [data-slot="table-body"] [data-slot="table-row"]'
+        );
+  const rect = (id: string) =>
+    scope
+      ?.querySelector(`[data-column="${CSS.escape(id)}"]`)
+      ?.getBoundingClientRect();
+  const name = rect('name');
+  const role = rect('role');
+  if (!name || !role) return expectation(`pinned ${where} cells missing`);
+  return near(
+    `pinned ${where}: role's right edge on name's left`,
+    role.right,
+    name.left
+  );
+}
+
+const sizedIds = () =>
+  Object.keys(columnStore().getState().columnSizing)
+    .sort((a, b) => a.localeCompare(b))
+    .join(',');
 
 const expectSize = (columnId: string, expected: number): Mismatch[] => {
   const actual = table().getColumn(columnId)?.getSize();
@@ -532,6 +609,8 @@ export function createScenarioGroups(
   const actions = () => useDataTableStore.getState().actions;
   let persisted: LayoutSnapshot | null = null;
   let resizeStart = 0;
+  let handleStart = 0;
+  let sizedBefore = '';
   let orderBeforeDrag: string[] = [];
 
   return [
@@ -690,12 +769,16 @@ export function createScenarioGroups(
       title: 'Sizing',
       scenarios: [
         {
-          title: 'drag-resize email by 80px — real resize handle',
+          title:
+            'drag-resize email by 80px — real resize handle, which follows the pointer',
           run: async () => {
-            resizeStart = table().getColumn('email')?.getSize() ?? 0;
+            handleStart = handleX('email');
             await dragResize('email', 80);
           },
-          verify: () => expectSize('email', resizeStart + 80),
+          verify: () => [
+            ...near('email handle', handleX('email'), handleStart - 80),
+            ...expectOwnSize('email', true),
+          ],
         },
         {
           title: 'double-click email resize handle — reset size',
@@ -710,6 +793,140 @@ export function createScenarioGroups(
           title: 'set notes to 400 — table.setColumnSizing',
           run: () => table().setColumnSizing((old) => ({ ...old, notes: 400 })),
           verify: () => expectSize('notes', 400),
+        },
+      ],
+    },
+    {
+      title: 'Fill',
+      scenarios: [
+        {
+          title:
+            'reset, lab at 1400px, hide score, createdAt and notes — the table fills',
+          run: async () => {
+            columnStore().getState().actions.reset();
+            await setLabWidth('1400px');
+            for (const id of ['score', 'createdAt', 'notes'])
+              handlers(id).hide();
+          },
+          verify: () => expectFilled(true),
+        },
+        {
+          title:
+            'drag-resize email by 80px while filled — the handle follows the pointer',
+          run: async () => {
+            handleStart = handleX('email');
+            await dragResize('email', 80);
+          },
+          verify: () => [
+            ...near('email handle', handleX('email'), handleStart - 80),
+            ...expectOwnSize('email', true),
+            ...expectFilled(true),
+          ],
+        },
+        {
+          title:
+            'narrow email by 60px while filled — the handle follows the pointer',
+          run: async () => {
+            handleStart = handleX('email');
+            await dragResize('email', -60);
+          },
+          verify: () => [
+            ...near('email handle', handleX('email'), handleStart + 60),
+            ...expectFilled(true),
+          ],
+        },
+        {
+          title: 'press the role handle without moving — nothing changes',
+          run: async () => {
+            sizedBefore = sizedIds();
+            await dragResize('role', 0);
+          },
+          verify: () =>
+            sizedIds() === sizedBefore
+              ? []
+              : expectation(
+                  `own widths ${sizedIds()}, expected ${sizedBefore}`
+                ),
+        },
+        {
+          title: 'double-click email resize handle — email grows again',
+          run: async () => {
+            handleOf('email').dispatchEvent(
+              new MouseEvent('dblclick', { bubbles: true })
+            );
+            await frame();
+          },
+          verify: () => [
+            ...expectOwnSize('email', false),
+            ...expectFilled(true),
+          ],
+        },
+        {
+          title:
+            'size email to 300, hide name, role and status — nothing grows, actions stay at the end',
+          run: async () => {
+            table().setColumnSizing((old) => ({ ...old, email: 300 }));
+            for (const id of ['name', 'role', 'status']) handlers(id).hide();
+            await frame();
+          },
+          verify: () => {
+            const actions = headOf(LAB_ACTIONS_COLUMN)?.getBoundingClientRect();
+            if (!actions) return expectation('actions header missing');
+            // The inner edge: in RTL a vertical scrollbar sits on the left.
+            const el = container();
+            const inner = el.getBoundingClientRect().left + el.clientLeft;
+            return near('actions left edge', actions.left, inner);
+          },
+        },
+        {
+          title:
+            'reset, hide score, createdAt and notes, pin name and role to start — filled',
+          run: async () => {
+            columnStore().getState().actions.reset();
+            for (const id of ['score', 'createdAt', 'notes'])
+              handlers(id).hide();
+            handlers('name').pinStart();
+            handlers('role').pinStart();
+            await frame();
+          },
+          verify: () => expectFilled(true),
+        },
+        {
+          title: 'drag-resize pinned name by 40px while filled',
+          run: async () => {
+            handleStart = handleX('name');
+            await dragResize('name', 40);
+          },
+          verify: () => [
+            ...near('name handle', handleX('name'), handleStart - 40),
+            ...expectOwnSize('name', true),
+          ],
+        },
+        {
+          title: 'lab at 700px — the table overflows',
+          run: () => setLabWidth('700px'),
+          verify: () => expectFilled(false),
+        },
+        {
+          title:
+            'scroll to the far end — the start-pinned columns stay side by side',
+          run: async () => {
+            const el = container();
+            el.scrollLeft = -el.scrollWidth;
+            await frame();
+          },
+          verify: () =>
+            container().scrollLeft < 0
+              ? [...pinnedSideBySide('header'), ...pinnedSideBySide('body')]
+              : expectation('the container did not scroll'),
+        },
+        {
+          title: 'lab back to full width, scrolled home, reset columns',
+          run: async () => {
+            container().scrollLeft = 0;
+            await setLabWidth('');
+            columnStore().getState().actions.reset();
+          },
         },
       ],
     },
@@ -774,7 +991,7 @@ export function createScenarioGroups(
             );
             const input = await waitFor('filter input', () =>
               document.querySelector<HTMLInputElement>(
-                '[data-radix-popper-content-wrapper] input[aria-label$="filter value"]'
+                '[data-radix-popper-content-wrapper] input[aria-label="قيمة تصفية name"]'
               )
             );
             typeInto(input, 'User 1');
@@ -954,20 +1171,24 @@ export function createScenarioGroups(
         {
           title: '100 rows: drag-resize email by 80px',
           run: async () => {
-            resizeStart = table().getColumn('email')?.getSize() ?? 0;
+            handleStart = handleX('email');
             await dragResize('email', 80);
           },
-          verify: () => expectSize('email', resizeStart + 80),
+          verify: () =>
+            near('email handle', handleX('email'), handleStart - 80),
         },
         {
           title: '100 rows: pin email, then drag-resize it by 80px',
           run: async () => {
             handlers('email').pinEnd();
             await frame();
-            resizeStart = table().getColumn('email')?.getSize() ?? 0;
+            resizeStart = renderedWidth('email');
             await dragResize('email', 80);
           },
-          verify: () => expectSize('email', resizeStart + 80),
+          // The outermost end-pinned column: its handle is at the table's
+          // end, so the width follows the pointer, not the handle.
+          verify: () =>
+            near('email width', renderedWidth('email'), resizeStart + 80),
         },
         {
           title: 'back to 57 rows, page size 10',

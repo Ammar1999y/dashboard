@@ -59,8 +59,4 @@ export const ROLE_NAME_MAX = 100;
 export const ROLE_DESCRIPTION_MAX = 150;
 export const PERMISSIONS_ARRAY_MAX = DASHBOARD_PAGE_NAMES.length;
 
-export const PRESET_NAME_MAX = 50;
-export const FONT_SCALE_MIN = 0.875;
-export const FONT_SCALE_MAX = 1.125;
-
 export const IDS_ARRAY_MAX = 50;

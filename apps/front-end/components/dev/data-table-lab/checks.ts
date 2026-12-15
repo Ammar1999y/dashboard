@@ -4,6 +4,7 @@ import type { DataTableFeatures } from '@/components/ui/data-table';
 import type { Column, Table } from '@tanstack/react-table';
 
 import { useDataTableStore } from '@/components/ui/data-table/store/url-store';
+import { columnGrows, growShare } from '@/components/ui/data-table/utils/fill';
 
 import { displayValue, LAB_ACTIONS_COLUMN } from './columns';
 
@@ -23,6 +24,23 @@ const sameList = (a: string[], b: string[]) =>
   a.length === b.length && a.every((v, i) => v === b[i]);
 
 const width = (el: Element) => Math.round(el.getBoundingClientRect().width);
+
+const containerWidth = (root: HTMLElement) =>
+  root.querySelector('[data-slot="table-container"]')?.clientWidth ?? 0;
+
+/** A column's width on screen: its own, plus its share of the spare room. */
+function widthModel(
+  table: Table<DataTableFeatures, LabRow>,
+  root: HTMLElement
+) {
+  const sizing = table.store.state.columnSizing;
+  const share = growShare(
+    containerWidth(root) - table.getTotalSize(),
+    table.getVisibleLeafColumns().filter((c) => columnGrows(c, sizing)).length
+  );
+  return (column: Column<DataTableFeatures, LabRow>) =>
+    column.getSize() + (columnGrows(column, sizing) ? share : 0);
+}
 
 const expectedPinPosition = (column: Column<DataTableFeatures, LabRow>) => {
   const pinned = column.getIsPinned();
@@ -94,6 +112,7 @@ function checkHeaders(
     });
 
   const sort = useDataTableStore.getState().sort;
+  const expectedWidth = widthModel(table, root);
   for (const header of headers) {
     const el = headerRoot
       .querySelector(`[data-lab-col="${CSS.escape(header.column.id)}"]`)
@@ -101,10 +120,11 @@ function checkHeaders(
     if (!el) continue;
 
     const domWidth = width(el);
-    if (Math.abs(domWidth - header.getSize()) > WIDTH_TOLERANCE_PX)
+    const expectedSize = expectedWidth(header.column);
+    if (Math.abs(domWidth - expectedSize) > WIDTH_TOLERANCE_PX)
       out.push({
         check: 'header width',
-        detail: `${header.column.id}: dom ${domWidth}px, expected ${header.getSize()}px`,
+        detail: `${header.column.id}: dom ${domWidth}px, expected ${expectedSize}px`,
       });
     checkPinning(out, 'header', el, header.column);
 
@@ -222,16 +242,18 @@ function checkBody(
   const firstRow = domRows[0];
   const firstModelRow = modelRows[0];
   if (!firstRow || !firstModelRow) return;
+  const expectedWidth = widthModel(table, root);
   for (const cell of firstModelRow.getVisibleCells()) {
     const el = firstRow
       .querySelector(`[data-lab-cell="${CSS.escape(cell.column.id)}"]`)
       ?.closest<HTMLElement>('[data-slot="table-cell"]');
     if (!el) continue;
     const domWidth = width(el);
-    if (Math.abs(domWidth - cell.column.getSize()) > WIDTH_TOLERANCE_PX)
+    const expected = expectedWidth(cell.column);
+    if (Math.abs(domWidth - expected) > WIDTH_TOLERANCE_PX)
       out.push({
         check: 'cell width',
-        detail: `${cell.column.id}: dom ${domWidth}px, expected ${cell.column.getSize()}px`,
+        detail: `${cell.column.id}: dom ${domWidth}px, expected ${expected}px`,
       });
     checkPinning(out, 'cell', el, cell.column);
   }
@@ -278,7 +300,7 @@ function checkLayout(
 ) {
   const tableEl = root.querySelector<HTMLElement>('[data-slot="table"]');
   if (!tableEl) return;
-  const total = table.getTotalSize();
+  const total = Math.max(table.getTotalSize(), containerWidth(root));
   const domWidth = width(tableEl);
   if (Math.abs(domWidth - total) > WIDTH_TOLERANCE_PX)
     out.push({
@@ -291,9 +313,10 @@ function checkLayout(
   const sheets = [...root.querySelectorAll('style')].map(
     (el) => el.textContent
   );
+  const sizing = table.store.state.columnSizing;
   const drift = table.getAllLeafColumns().flatMap((c) => {
     const expected = c.getIsVisible()
-      ? `width:${c.getSize()}px`
+      ? `width:${c.getSize()}px;flex:${columnGrows(c, sizing) ? 1 : 0} 0 auto`
       : 'display:none';
     const found = sheets.filter((text) =>
       text.includes(`[data-column="${c.id}"]{`)

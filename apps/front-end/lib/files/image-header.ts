@@ -5,6 +5,7 @@ import {
   rasterDimensions,
   rasterTypeOf,
 } from '@app/shared/images/raster-bytes';
+import { MIB } from '@app/shared/validation/constants';
 
 /*
  * The header of every image `prepareFile` decodes, read before the canvas
@@ -198,4 +199,32 @@ export function readImageHeader(bytes: Uint8Array): ImageHeader | null {
   if (isHeif(bytes))
     return { animated: isHeifSequence(bytes), size: heifSize(bytes) };
   return null;
+}
+
+/** Room for the metadata cameras and editors write ahead of the size. */
+const HEAD_BYTES = MIB;
+
+/**
+ * `readImageHeader` of `file`, reading the rest only when its head leaves the
+ * answer open: a picked raster may be hundreds of MiB, and one past
+ * `maxPixels` is refused from its head alone. A JPEG is settled once its
+ * frame header is found, as it cannot animate; the animation checks of the
+ * other formats walk the whole file.
+ */
+export async function readFileHeader(
+  file: Blob,
+  maxPixels: number
+): Promise<ImageHeader | null> {
+  const head = new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer());
+  const header = readImageHeader(head);
+  if (header === null || file.size <= head.length || header.animated)
+    return header;
+  const { size } = header;
+  const settled =
+    size !== null &&
+    (size.width * size.height > maxPixels ||
+      matchesAt(head, 0, JPEG_SIGNATURE));
+  return settled
+    ? header
+    : readImageHeader(new Uint8Array(await file.arrayBuffer()));
 }

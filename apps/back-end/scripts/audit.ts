@@ -32,11 +32,7 @@ const BACKOFF_MS = 15_000;
  * it. An entry the unfiltered audit no longer reports fails the run; `bun
  * audit fix --dry-run` shows when a blocker moves.
  */
-const ACCEPTED_ADVISORIES = [
-  // katex@0.16.22, low: `@platejs/math` pins it exactly and the front end
-  // follows that pin. Needs a prototype pollution to exist already.
-  'GHSA-238p-pmpm-9mq7',
-];
+const ACCEPTED_ADVISORIES: readonly string[] = [];
 
 interface Advisory {
   /** The GHSA id, or Bun's numeric id when the URL carries none. */

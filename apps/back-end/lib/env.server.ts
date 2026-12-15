@@ -9,6 +9,7 @@ import { validateOtpKeyConfiguration } from '@/lib/otp/key';
 import { R2_PRIVATE_BUCKET, R2_PUBLIC_BUCKET } from '@/lib/r2/buckets';
 import { R2_ENDPOINT } from '@/lib/r2/endpoint';
 import { R2_PUBLIC_URL } from '@/lib/r2/public-url';
+import { rateLimitVerdict } from '@/lib/startup';
 
 import { logLine } from '@/utils/log';
 import { missingServerEnvMessage } from '@/utils/missing-env';
@@ -254,6 +255,20 @@ function requireEnv(key: (typeof REQUIRED_SERVER_ENV)[number]): string {
 }
 
 export const DATABASE_URL = requireEnv('DATABASE_URL');
+
+function resolveRateLimit(): boolean {
+  const verdict = rateLimitVerdict(process.env.RATE_LIMIT);
+  if (!verdict.ok) throw new Error(verdict.reason);
+  return verdict.enabled;
+}
+
+/**
+ * `RATE_LIMIT=off`: every limiter admits and nothing opens a SQLite file
+ * (`lazyStore` refuses to). `server.ts` reads the same verdict before this
+ * module loads, to skip the SQLite probe, the writer lock and the SQLite sweep.
+ */
+export const RATE_LIMIT_ENABLED = resolveRateLimit();
+
 /**
  * Directory holding the local SQLite databases.
  *
@@ -266,7 +281,8 @@ export const DATABASE_URL = requireEnv('DATABASE_URL');
  * missing variable or an unmounted volume boot successfully and write to the
  * container layer, where every redeploy silently resets the auth, API and daily
  * OTP counters — and the OTP one is a money cap. Failing to boot is the correct
- * response to that misconfiguration.
+ * response to that misconfiguration. With `RATE_LIMIT=off` nothing opens it, so
+ * it is not required.
  *
  * NOTE the limit of this check: it proves the path is configured and absolute, not
  * that a volume is mounted there. SQLite will happily create the same path inside
@@ -277,7 +293,7 @@ function resolveSqliteDir(): string {
   const configured = process.env.SQLITE_DIR?.trim();
 
   if (!configured) {
-    if (process.env.NODE_ENV === 'production')
+    if (RATE_LIMIT_ENABLED && process.env.NODE_ENV === 'production')
       throw new Error(
         `${missingServerEnvMessage(['SQLITE_DIR'])}. It must be an absolute path ` +
           'to a persistent volume; see reports/coolify-deployment.md.'

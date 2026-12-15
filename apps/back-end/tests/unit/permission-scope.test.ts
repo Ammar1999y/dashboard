@@ -16,7 +16,9 @@ import {
   OWN_ACTION_MAP,
   PERMISSION_ACTION_NAMES,
 } from '@app/shared/permissions/constants';
+import { toPagePermissions } from '@app/shared/permissions/matrix';
 import {
+  assertRowsWithinScope,
   resolveActionScope,
   validatePermissionScope,
 } from '@app/shared/permissions/scope';
@@ -216,5 +218,30 @@ describe('the reachability answer both role write paths must give', () => {
       },
     ];
     expect(() => assertRowsReachable(actor, rows)).toThrow(bug);
+  });
+});
+
+/**
+ * A role row of a page a later release added: after a rollback, this release
+ * must not show it, yet still refuses to let it be handed on.
+ */
+describe('a page this release does not know', () => {
+  const later = { pageName: 'later-page', permissions: { view: true } };
+  const known = { pageName: 'media', permissions: { view: true } };
+
+  test('is left out of the matrix a client reads', () => {
+    expect(toPagePermissions([known, later])).toEqual([
+      { name: 'media', permissions: { view: true } },
+    ]);
+  });
+
+  test('still counts against a viewer, who cannot hold it here', () => {
+    // Failing closed: assigning a role whose grant this release cannot judge
+    // would hand it on unseen once the later release is back.
+    const actor = { media: { view: true } } as Partial<PermissionObject>;
+    expect(() => assertRowsWithinScope(actor, [known])).not.toThrow();
+    expect(() => assertRowsWithinScope(actor, [known, later])).toThrow(
+      MSG_CANNOT_GRANT_UNOWNED_PERMISSIONS
+    );
   });
 });

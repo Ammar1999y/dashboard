@@ -92,6 +92,8 @@ const server = Bun.spawn([...SERVER_COMMAND], {
     ...process.env,
     PORT: String(PORT),
     SQLITE_MAINTENANCE_TOKEN: MAINTENANCE_TOKEN,
+    // The SQLite checks are what this proves; `off` reports none of them.
+    RATE_LIMIT: 'on',
   },
   stdout: 'inherit',
   stderr: 'inherit',

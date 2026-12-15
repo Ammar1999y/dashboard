@@ -1,4 +1,6 @@
-import { memo } from 'react';
+import type { CommandState } from './commands';
+
+import { memo, useMemo } from 'react';
 
 import { MSG_RTL_ARROWS } from '@/constants/messages';
 
@@ -12,13 +14,22 @@ import { Icon } from '@/components/ui/icon';
 import { Kbd } from '@/components/ui/kbd';
 import { StoreDialog } from '@/components/dialogs/store-dialog';
 
+import { command, isGranted } from './commands';
+import { useMedia } from './context';
 import { shortcutsDialog } from './dialogs';
 
-/** Each row: what it does, and its keys; several chords are alternatives. */
-const GROUPS: readonly (readonly [
-  string,
-  readonly (readonly [string, readonly string[]])[],
-])[] = [
+type Access = CommandState['access'];
+
+/**
+ * Each row: what it does, its keys (several chords are alternatives), and
+ * whom it is listed for when not everyone.
+ */
+type Row = readonly [string, readonly string[], ((access: Access) => boolean)?];
+
+const granted = (id: string) => (access: Access) =>
+  isGranted(command(id), access);
+
+const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
   [
     'التنقل',
     [
@@ -40,19 +51,28 @@ const GROUPS: readonly (readonly [
       ['تحديد نطاق', ['Shift+نقر', 'Shift+↑↓']],
       ['تحديد بالمربع', ['سحب على فراغ']],
       ['تحديد الكل', ['Mod+A']],
-      ['إلغاء التحديد، ثم النقل المعلّق، ثم الخروج من النتائج', ['Esc']],
+      [
+        'إلغاء التحديد، ثم النقل المعلّق، ثم الخروج من النتائج',
+        ['Esc'],
+        granted('cut'),
+      ],
+      [
+        'إلغاء التحديد، ثم الخروج من النتائج',
+        ['Esc'],
+        (access) => !granted('cut')(access),
+      ],
     ],
   ],
   [
     'الإجراءات',
     [
-      ['إعادة تسمية', ['F2']],
-      ['حذف نهائي (مع تأكيد)', ['Delete']],
-      ['مجلد جديد', ['Alt+N']],
-      ['رفع ملفات', ['Alt+U']],
-      ['قص للنقل، ويبقى معلّقاً أثناء التنقل', ['Mod+X']],
-      ['لصق في المجلد الحالي', ['Mod+V']],
-      ['نقل إلى مجلد، والإبقاء فوقه يفتحه', ['سحب وإفلات']],
+      ['إعادة تسمية', ['F2'], granted('rename')],
+      ['حذف نهائي (مع تأكيد)', ['Delete'], granted('delete')],
+      ['مجلد جديد', ['Alt+N'], granted('newfolder')],
+      ['رفع ملفات', ['Alt+U'], granted('upload')],
+      ['قص للنقل، ويبقى معلّقاً أثناء التنقل', ['Mod+X'], granted('cut')],
+      ['لصق في المجلد الحالي', ['Mod+V'], granted('paste')],
+      ['نقل إلى مجلد، والإبقاء فوقه يفتحه', ['سحب وإفلات'], granted('cut')],
       ['قائمة السياق', ['نقر يمين']],
     ],
   ],
@@ -67,45 +87,58 @@ const GROUPS: readonly (readonly [
   ],
 ];
 
-const Sheet = memo(() => (
-  <>
-    <DialogHeader>
-      <DialogTitle className='flex items-center gap-2'>
-        <Icon icon='lucide:keyboard' className='size-4' />
-        اختصارات لوحة المفاتيح
-      </DialogTitle>
-    </DialogHeader>
-    <div className='min-h-0 overflow-y-auto px-4 space-y-4'>
-      <div className='grid grid-cols-2 gap-x-5 gap-y-4 max-md2:grid-cols-1'>
-        {GROUPS.map(([title, rows]) => (
-          <section key={title}>
-            <h5 className='mb-1.5 text-xs font-medium text-primary'>{title}</h5>
-            {rows.map(([description, chords]) => (
-              <div
-                key={description}
-                className='flex items-center justify-between gap-2.5 border-b py-1 text-xs'
-              >
-                <span>{description}</span>
-                <span className='inline-flex shrink-0 gap-1'>
-                  {chords.map((chord) => (
-                    <Kbd key={chord} keys={chord} />
-                  ))}
-                </span>
-              </div>
-            ))}
-          </section>
-        ))}
+/** The rows `access` may use, and the groups that keep any. */
+export const shortcutGroups = (access: Access) =>
+  GROUPS.map(
+    ([title, rows]) =>
+      [title, rows.filter((row) => row[2]?.(access) ?? true)] as const
+  ).filter(([, rows]) => rows.length > 0);
+
+const Sheet = memo(() => {
+  const { access } = useMedia();
+  const groups = useMemo(() => shortcutGroups(access), [access]);
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle className='flex items-center gap-2'>
+          <Icon icon='lucide:keyboard' className='size-4' />
+          اختصارات لوحة المفاتيح
+        </DialogTitle>
+      </DialogHeader>
+      <div className='min-h-0 overflow-y-auto px-4 space-y-4'>
+        <div className='grid grid-cols-2 gap-x-5 gap-y-4 max-md2:grid-cols-1'>
+          {groups.map(([title, rows]) => (
+            <section key={title}>
+              <h5 className='mb-1.5 text-xs font-medium text-primary'>
+                {title}
+              </h5>
+              {rows.map(([description, chords]) => (
+                <div
+                  key={description}
+                  className='flex items-center justify-between gap-2.5 border-b py-1 text-xs'
+                >
+                  <span>{description}</span>
+                  <span className='inline-flex shrink-0 gap-1'>
+                    {chords.map((chord) => (
+                      <Kbd key={chord} keys={chord} />
+                    ))}
+                  </span>
+                </div>
+              ))}
+            </section>
+          ))}
+        </div>
+        <p className='flex items-start gap-2 rounded-md border bg-muted px-2.5 py-2 text-xs text-muted-foreground'>
+          <Icon icon='lucide:info' className='mt-0.5 size-4 shrink-0' />
+          {MSG_RTL_ARROWS}
+        </p>
       </div>
-      <p className='flex items-start gap-2 rounded-md border bg-muted px-2.5 py-2 text-xs text-muted-foreground'>
-        <Icon icon='lucide:info' className='mt-0.5 size-4 shrink-0' />
-        {MSG_RTL_ARROWS}
-      </p>
-    </div>
-    <DialogFooter className='flex-row justify-end'>
-      <Button onClick={shortcutsDialog.close}>تم</Button>
-    </DialogFooter>
-  </>
-));
+      <DialogFooter className='flex-row justify-end'>
+        <Button onClick={shortcutsDialog.close}>تم</Button>
+      </DialogFooter>
+    </>
+  );
+});
 
 Sheet.displayName = 'Sheet';
 

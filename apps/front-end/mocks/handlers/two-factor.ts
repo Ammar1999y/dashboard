@@ -448,7 +448,7 @@ export const twoFactorHandlers = [
             .trustedDevices.filter(
               (device) => Date.parse(device.expiresAt) > Date.now()
             )
-            .toSorted(
+            .sort(
               (a, b) => Date.parse(b.lastUsedAt) - Date.parse(a.lastUsedAt)
             ),
         },

@@ -26,6 +26,7 @@ imageZoomDialog.open(file);
 
 - `open(payload)` opens, `close()` closes. The payload is the open state: there is no separate `isOpen` to keep in step.
 - `useIsOpen()` is for rendering the open state; `usePayload()` is what the body renders. `getPayload()` is the live payload for handlers (`null` once closed).
+- A module-level store outlives the component that mounts it, and `close()` keeps the last payload for the exit animation. A dialog whose payload belongs to the signed-in session (a secret, a write, anything of that account's) registers `onSessionLeave(dialog.reset)` (`lib/auth/session-scope.ts`), which closes it and drops that payload before the next sign-in's dashboard mounts; one bound to a feature's lifetime, such as the media library's, is reset when that feature unmounts.
 - Put the store in a file the opener can import cheaply (the feature's `store.ts`), not in the dialog component: the opener would pull the whole dialog into its bundle.
 - A dialog that exists once per component instance (the editor's media dialog, one per toolbar) is created in `useState(() => createDialog<T>())` and gets no `urlId`. A module-level one would open in every instance on the page.
 - A new `urlId` is added to `DIALOG_URL_IDS`. Its value appears in shared links, so renaming it breaks them.

@@ -178,8 +178,8 @@ describe('the referrer contract', () => {
 describe('purposes and usage sources', () => {
   test('every purpose has a source with the same resource and visibility, and every source a purpose', () => {
     const purposes = Object.entries(UPLOAD_PURPOSES).flatMap(
-      ([resource, named]) =>
-        Object.entries(named ?? {}).map(([name, purpose]) => ({
+      ([resource, named = {}]) =>
+        Object.entries(named).map(([name, purpose]) => ({
           resource,
           name,
           visibility: purpose.visibility,

@@ -26,7 +26,7 @@ import {
   navLinkProps,
 } from './item';
 import { useNavItemActive } from './use-nav-item-active';
-import { menuChildren, visibleNavItems } from './utils';
+import { menuChildren, offeredNavItems } from './utils';
 
 type InlineEnd = 'left' | 'right';
 
@@ -237,11 +237,9 @@ export const FlyoutNav = memo(
   ({ data, variant }: NavProps & { variant: FlyoutNavVariant }) => (
     <nav className={variant.navClassName}>
       <ul className={variant.listClassName}>
-        {visibleNavItems(data.flatMap((section) => section.items)).map(
-          (item) => (
-            <FlyoutNavItem key={item.path} item={item} variant={variant} />
-          )
-        )}
+        {offeredNavItems(data).map((item) => (
+          <FlyoutNavItem key={item.path} item={item} variant={variant} />
+        ))}
       </ul>
     </nav>
   )

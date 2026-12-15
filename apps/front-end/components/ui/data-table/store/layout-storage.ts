@@ -14,7 +14,13 @@ const knownIdList = (value: unknown, known: Set<string>): string[] =>
 // entries; both shapes load, only the plain one is written.
 const LEGACY_SIZE_PREFIX = 'columnId-';
 
-function readSizing(value: unknown, known: Set<string>) {
+// Layouts saved without a version come from TanStack's resize handler, which
+// could store more than the 800px a column then showed at most. They load at
+// what they showed; versioned ones as saved, now that nothing caps a width.
+const LAYOUT_VERSION = 2;
+const UNVERSIONED_MAX_SIZE = 800;
+
+function readSizing(value: unknown, known: Set<string>, maxSize: number) {
   if (!isRecord(value)) return {};
   const sizing: Record<string, number> = {};
   for (const [key, size] of Object.entries(value)) {
@@ -22,7 +28,7 @@ function readSizing(value: unknown, known: Set<string>) {
       ? key.slice(LEGACY_SIZE_PREFIX.length)
       : key;
     if (typeof size === 'number' && size > 0 && known.has(id))
-      sizing[id] = size;
+      sizing[id] = Math.min(size, maxSize);
   }
   return sizing;
 }
@@ -65,13 +71,21 @@ export function loadLayout(
       start: knownIdList(pinning.start ?? pinning.left, known),
       end: knownIdList(pinning.end ?? pinning.right, known),
     },
-    columnSizing: readSizing(saved.columnSizing, known),
+    columnSizing: readSizing(
+      saved.columnSizing,
+      known,
+      saved.version === LAYOUT_VERSION ? Infinity : UNVERSIONED_MAX_SIZE
+    ),
   };
 }
 
 export function saveLayout(storageKey: string, layout: ColumnLayout | null) {
   try {
-    if (layout) localStorage.setItem(storageKey, JSON.stringify(layout));
+    if (layout)
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify({ ...layout, version: LAYOUT_VERSION })
+      );
     else localStorage.removeItem(storageKey);
   } catch {
     // Storage full or unavailable: the layout just does not survive a reload.

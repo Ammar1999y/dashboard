@@ -27,7 +27,9 @@ import {
 import { ROLE_SCOPE } from '@app/shared/permissions/constants';
 import { assertStandardRoleName } from '@app/shared/permissions/roles';
 import {
+  actorCovers,
   holdsActionOn,
+  rowActions,
   validatePermissionScope,
 } from '@app/shared/permissions/scope';
 
@@ -87,35 +89,47 @@ function syncUsers(role: MockRole) {
 
 export const permissionsHandlers = [
   mock(listRoles, () => {
-    const { userId, scope } = requirePermission('permissions', 'view');
+    const { userId, scope, permissions } = requirePermission(
+      'permissions',
+      'view'
+    );
     return {
       message: MSG_FETCHED,
+      // Production's order and limit, applied before the coverage filter.
       data: reachableRoles(scope, userId)
         .filter((r) => r.isActive)
         .sort(
           (a, b) =>
             a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
         )
+        .slice(0, 1000)
+        .filter((r) => actorCovers(permissions, r.permissions))
         .map(({ id, roleName }) => ({ id, roleName })),
     };
   }),
 
   mock(listPermissions, ({ request }) => {
-    const { userId, scope } = requirePermission('permissions', 'view');
+    const { userId, roleId, scope, permissions } = requirePermission(
+      'permissions',
+      'view'
+    );
     return {
       message: MSG_FETCHED,
       ...queryTable(
-        reachableRoles(scope, userId).map(
-          ({ id, roleName, description, isActive, createdAt, updatedAt }) => ({
-            id,
-            roleName,
-            description,
-            isActive,
-            createdAt,
-            updatedAt,
-            usersCount: usersCount(id),
-          })
-        ),
+        reachableRoles(scope, userId).map((role) => ({
+          id: role.id,
+          roleName: role.roleName,
+          description: role.description,
+          isActive: role.isActive,
+          createdAt: role.createdAt,
+          updatedAt: role.updatedAt,
+          usersCount: usersCount(role.id),
+          ...rowActions(permissions, userId, 'permissions', {
+            createdBy: role.createdBy,
+            covered: actorCovers(permissions, role.permissions),
+            self: role.id === roleId,
+          }),
+        })),
         new URL(request.url),
         {
           filterableColumns: PERMISSIONS_FILTER_COLUMNS,
@@ -179,7 +193,6 @@ export const permissionsHandlers = [
       validatePermissionScope(permissions, input.permissions);
 
     const existing = ownedStandardRole(roleId, editScope, userId);
-    // Reachability: a 403 would tell the caller which roles outrank them.
     assertRoleWithinScope(permissions, existing.permissions, 'reachability');
     const canDeactivate = holdsActionOn(
       permissions,

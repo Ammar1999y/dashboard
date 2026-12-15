@@ -323,7 +323,7 @@ async function prepare(admitted: AdmittedUpload): Promise<Prepared> {
         image.originalMimeType && image.originalSize !== undefined
           ? {
               originalMimeType: image.originalMimeType,
-              originalSize: image.originalSize.toString(),
+              originalSize: String(image.originalSize),
             }
           : {},
     };

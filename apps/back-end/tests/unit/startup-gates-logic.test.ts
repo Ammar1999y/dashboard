@@ -27,6 +27,7 @@ import {
   DEFAULT_PORT,
   parseVersionParts,
   portVerdict,
+  rateLimitVerdict,
   sqliteVersionVerdict,
 } from '@/lib/startup';
 
@@ -181,6 +182,32 @@ describe('PORT', () => {
     expect(portVerdict('1')).toEqual({ ok: true, port: 1 });
     expect(portVerdict('65535')).toEqual({ ok: true, port: 65_535 });
   });
+});
+
+describe('RATE_LIMIT', () => {
+  test.each([
+    ['absent', undefined],
+    ['empty', ''],
+    ['on', 'on'],
+    ['on, padded', ' on '],
+  ])('%s keeps the limits', (_label, raw) => {
+    expect(rateLimitVerdict(raw)).toEqual({ ok: true, enabled: true });
+  });
+
+  test('off turns them off', () => {
+    expect(rateLimitVerdict('off')).toEqual({ ok: true, enabled: false });
+    expect(rateLimitVerdict(' off\n')).toEqual({ ok: true, enabled: false });
+  });
+
+  test.each(['OFF', 'false', '0', 'no', 'disabled', 'of', 'true'])(
+    '%s is refused rather than read as either state',
+    (raw) => {
+      expect(rateLimitVerdict(raw)).toEqual({
+        ok: false,
+        reason: `RATE_LIMIT must be exactly "on" or "off". Received: "${raw}".`,
+      });
+    }
+  );
 });
 
 describe('the comparison primitives', () => {

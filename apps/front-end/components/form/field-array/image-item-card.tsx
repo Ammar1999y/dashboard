@@ -22,6 +22,7 @@ const ImageItemCard = ({
   index,
   onRemove,
   showDragHandle,
+  readOnly,
   statusName,
   statusAriaLabel,
   children,
@@ -34,6 +35,7 @@ const ImageItemCard = ({
           index={index}
           onRemove={onRemove}
           showDragHandle={showDragHandle}
+          readOnly={readOnly}
           className='pb-2'
         >
           <FormSwitch name={statusName} ariaLabel={statusAriaLabel} />
@@ -43,6 +45,7 @@ const ImageItemCard = ({
           accept={ACCEPT_IMAGES}
           className='flex max-h-52 flex-1'
           dropzoneTextClassName='text-sm'
+          disabled={readOnly}
         />
       </div>
     </div>

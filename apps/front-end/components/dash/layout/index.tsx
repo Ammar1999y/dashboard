@@ -1,13 +1,16 @@
 import type { HeaderStart } from './header';
 
 import { useRouter } from 'next/router';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 
+import { sessionIdentity } from '@/lib/auth/session-scope';
 import { useSession } from '@/lib/auth/use-session';
+import { grantsKey, readGrants } from '@/lib/grants';
 import { cn } from '@/lib/utils';
 
 import { down, useMediaQuery } from '@/hooks/use-media-query';
 import { ErrorState } from '@/components/ui/error-state';
+import { useSessionScope } from '@/components/app/react-query-provider';
 import {
   ThemeLayout,
   useThemeLayout,
@@ -34,6 +37,15 @@ export default function DashboardLayout({
   const { replace, asPath } = useRouter();
   const { data: session, isPending, error, refetch } = useSession();
   const userId = session?.user.id;
+  const grants = useMemo(
+    () => grantsKey(readGrants(session?.session)),
+    [session]
+  );
+  const identity = session ? sessionIdentity(session) : null;
+  const cacheReady = useSessionScope(
+    isPending || error ? undefined : identity,
+    grants
+  );
 
   useEffect(() => {
     if (isPending || userId || error) return;
@@ -44,7 +56,7 @@ export default function DashboardLayout({
   if (isPending) return null;
   if (error)
     return <ErrorState error={error} refetch={refetch} className='m-6' />;
-  if (!userId) return null;
+  if (!userId || !cacheReady) return null;
 
   const horizontal = !isMobile && themeLayout === ThemeLayout.Horizontal;
   const sidebar = !isMobile && !horizontal;

@@ -15,6 +15,10 @@
  * in `lib/maintenance/sqlite.ts`, which skips this store until then. A
  * per-value size cap is enforced; a total-size cap and an eviction policy are
  * NOT.
+ *
+ * With `RATE_LIMIT=off` the store refuses to open (`lazyStore`): every read
+ * misses and every write is dropped. The sweep and the expiry probe throw, so
+ * their first caller schedules them only while SQLite is on.
  */
 import type { Migration } from '@/lib/sqlite/database';
 import type { SweepResult } from '@/lib/sqlite/sweep';

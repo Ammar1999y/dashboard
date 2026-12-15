@@ -61,6 +61,9 @@ mkdirSync(sqliteDir, { recursive: true });
 // second temp directory and a second installation of the mocks below. A test that
 // needs the path reads `process.env.SQLITE_DIR`.
 process.env.SQLITE_DIR = sqliteDir;
+// Assigned, not `??=`: the suite asserts the limits, and a developer's `.env`
+// may turn them off. `rate-limit-off.test.ts` runs its own child with them off.
+process.env.RATE_LIMIT = 'on';
 
 /**
  * **No `DATABASE_URL` rewrite here, deliberately.**

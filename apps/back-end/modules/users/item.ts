@@ -16,7 +16,7 @@ import {
 } from '@app/shared/messages/common';
 import { userMsg } from '@app/shared/messages/users';
 import { toPagePermissions } from '@app/shared/permissions/matrix';
-import { holdsActionOn } from '@app/shared/permissions/scope';
+import { actorCoversRows, holdsActionOn } from '@app/shared/permissions/scope';
 import { SESSIONS_PAGE_SIZE } from '@app/shared/validation/sessions';
 
 import { getAuditMeta } from '@/lib/audit';
@@ -29,10 +29,7 @@ import { softDeleteUser } from '@/lib/users/delete';
 import { editUserAsAdmin } from '@/lib/users/edit';
 import { liveUser } from '@/lib/users/filters';
 import { readSessionsPage } from '@/lib/users/session-page';
-import {
-  actorCoversTargetRole,
-  assertTargetUserVisible,
-} from '@/lib/users/target-user';
+import { assertTargetUserVisible } from '@/lib/users/target-user';
 
 export const getUserBinding = bind(getUser, {
   permission: { resource: 'users', action: 'view', orSelf: 'id' },
@@ -109,7 +106,7 @@ export const getUserBinding = bind(getUser, {
           userId
         )) &&
       (isSelf ||
-        actorCoversTargetRole(
+        actorCoversRows(
           actorViewPermissions,
           userData.role?.rolePermissions ?? []
         ));

@@ -25,10 +25,13 @@
     "format:check": "bun run format:check:root && bun run --filter '*' format:check",
     "format:check:root": "bun fmt --no-script --check \"scripts/**/*.mjs\" \"*.{js,mjs,json,yml}\" README.md \".github/**/*.yml\" \"patches/**/*.md\"",
     "test": "bun run --filter @app/back-end test",
+    "verify:push": "lefthook run pre-push --force",
     "check:deps": "bun scripts/check-dependency-parity.mjs"
   },
   "overrides": {
-    "esbuild": "^0.28"
+    "css-what": "8.1.0",
+    "esbuild": "^0.28",
+    "katex": "0.19.1"
   },
   "trustedDependencies": [
     "argon2",
@@ -37,6 +40,9 @@
   ],
   "patchedDependencies": {
     "@dnd-kit/core@6.3.1": "patches/@dnd-kit%2Fcore@6.3.1.patch",
+    "@platejs/basic-nodes@53.0.0": "patches/@platejs%2Fbasic-nodes@53.0.0.patch",
+    "@platejs/core@53.5.8": "patches/@platejs%2Fcore@53.5.8.patch",
+    "mdast-util-gfm-autolink-literal@2.1.2": "patches/mdast-util-gfm-autolink-literal@2.1.2.patch",
     "svgo@4.1.0": "patches/svgo@4.1.0.patch"
   },
   "devDependencies": {

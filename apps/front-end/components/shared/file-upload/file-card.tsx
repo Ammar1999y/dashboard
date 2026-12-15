@@ -14,7 +14,8 @@ import { describeFile, getFileIcon, getPreviewUrl } from './file-utils';
 
 interface FileCardProps {
   file: FileWithPreview;
-  onRemove: (id: string) => void;
+  /** Absent in a disabled form: no delete action. */
+  onRemove?: (id: string) => void;
   onZoom?: (file: FileWithPreview) => void;
   onDownload?: (file: FileWithPreview) => void;
   /** The drag overlay copy: actions stay visible instead of on hover. */
@@ -37,7 +38,7 @@ export const FileCard = memo(
     const previewUrl = getPreviewUrl(file);
 
     const handleRemove = useCallback(
-      () => onRemove(file.id),
+      () => onRemove?.(file.id),
       [onRemove, file.id]
     );
     const handleZoom = useCallback(() => onZoom?.(file), [onZoom, file]);
@@ -75,15 +76,17 @@ export const FileCard = memo(
                   />
                 </SortableListHandle>
               )}
-              <FileCardAction
-                icon='solar:trash-bin-trash-linear'
-                label='حذف'
-                onClick={handleRemove}
-                className={cn(
-                  'bg-destructive/80 hover:bg-destructive',
-                  !showDragHandle && 'ms-auto'
-                )}
-              />
+              {onRemove && (
+                <FileCardAction
+                  icon='solar:trash-bin-trash-linear'
+                  label='حذف'
+                  onClick={handleRemove}
+                  className={cn(
+                    'bg-destructive/80 hover:bg-destructive',
+                    !showDragHandle && 'ms-auto'
+                  )}
+                />
+              )}
             </div>
 
             <div className='flex items-center justify-center gap-2'>

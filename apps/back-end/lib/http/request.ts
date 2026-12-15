@@ -217,7 +217,6 @@ export async function boundedBodyRequest(
 ): Promise<Request> {
   if (!request.body) return request;
   return new Request(request, {
-    // eslint-disable-next-line unicorn/no-invalid-fetch-options -- the rule cannot see that the guard above excludes GET and HEAD, the only methods a body is invalid on: a `Request` of either never has one
     body: await readBoundedText(request, maxBytes),
   });
 }

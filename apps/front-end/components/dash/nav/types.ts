@@ -1,4 +1,13 @@
 import type { IconName } from '@/components/ui/icon';
+import type {
+  DashboardPage,
+  PermissionAction,
+} from '@app/shared/permissions/constants';
+
+export interface NavGrant {
+  resource: DashboardPage;
+  action: PermissionAction;
+}
 
 export interface NavItemData {
   /**
@@ -14,6 +23,8 @@ export interface NavItemData {
   children?: NavItemData[];
   /** Left out of every menu, but still named by the breadcrumb and still marks its ancestors active. */
   hidden?: boolean;
+  /** Offered to a user who holds any of these; the breadcrumb still names it, unlinked. */
+  grants?: readonly NavGrant[];
   disabled?: boolean;
   newTab?: boolean;
   /** Active on its own path and its descendants' only, not on every path below it. */

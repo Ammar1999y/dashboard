@@ -18,6 +18,7 @@ import { MSG_ENCODE_FAILED } from '@/constants/messages';
 import { captchaHeaders } from '@/lib/auth/captcha';
 import { refreshSession } from '@/lib/auth/client';
 import { withReauth } from '@/lib/auth/reauth';
+import { checkSession, sessionSignal } from '@/lib/auth/session-scope';
 import { writeTableQuery } from '@/lib/data-table/url';
 import { API_URL } from '@/lib/env';
 
@@ -116,7 +117,9 @@ export type Answer<E extends ClientEndpoint, N = DataOf<E>> =
     : {
         message: string;
         data: N;
-      } & (IsPaged<E> extends true ? { meta: PaginationMeta } : None);
+      } & (E['response'] extends PagedResponse<z.ZodType, infer M>
+        ? { meta: z.output<M> }
+        : None);
 
 /** The input, which an entry declaring nothing lets a call leave out, then the options. */
 export type CallArgs<E extends ClientEndpoint, N> =
@@ -139,14 +142,14 @@ interface SentOptions<N> extends ReadOptions<N>, Bookkeeping<N> {
 
 function urlOf(
   entry: ClientEndpoint,
-  { params, query }: Sent,
+  { params, query = {} }: Sent,
   table?: TableQuery
 ) {
   const path = entry.path.replaceAll(/:(\w+)/g, (_segment, name: string) =>
     encodeURIComponent(String(params?.[name]))
   );
   const url = new URL(path.slice(1), `${API_URL}/`);
-  const fields = Object.entries(query ?? {});
+  const fields = Object.entries(query);
   for (const [key, value] of fields)
     if (value !== undefined) url.searchParams.set(key, String(value));
   if (table)
@@ -306,6 +309,11 @@ export const readPage = <E extends PagedEndpoint, N = DataOf<E>>(
  * `retryAfterReauth`; a captcha write is never sent again). An answer it
  * cannot read, `invalid_response` from either side, rejects as committed, and
  * `onSuccess` / `onUnreadAnswer` follow it as `withBookkeeping` describes.
+ *
+ * A write that settles after the account that sent it left rejects with
+ * `SessionChangedError` instead, whatever the server answered, and runs no
+ * bookkeeping: nothing it would patch, toast or navigate to is the new
+ * account's.
  */
 export async function api<E extends ClientEndpoint, N = DataOf<E>>(
   entry: E,
@@ -315,18 +323,23 @@ export async function api<E extends ClientEndpoint, N = DataOf<E>>(
   if (entry.method === 'GET') return attempt();
 
   const sent = (options ?? {}) as SentOptions<N>;
+  const session = sessionSignal();
   const write = async () => {
+    let answer: Answer<E, N>;
     try {
-      return entry.policy.reauth
+      answer = entry.policy.reauth
         ? await withReauth(attempt, {
             signal: sent.signal,
             singleUse: sent.captcha !== undefined,
           })
         : await attempt();
     } catch (error) {
+      checkSession(session);
       if (hasErrorCode(error, INVALID_RESPONSE_CODE)) throw committedError();
       throw error;
     }
+    checkSession(session);
+    return answer;
   };
   return withBookkeeping(write(), sent, (answer) => dataOf(entry, answer) as N);
 }

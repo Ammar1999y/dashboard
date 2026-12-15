@@ -11,6 +11,8 @@ import {
 } from '@app/shared/messages/common';
 import { MSG_OFFLINE, MSG_UNEXPECTED_ERROR } from '@/constants/messages';
 
+import { isReauthRequired } from './reauth-retry';
+
 export const RETRY_AFTER_HEADER = 'Retry-After';
 
 const isAbort = (error: unknown, signal: AbortSignal | null | undefined) =>
@@ -62,6 +64,19 @@ export const hasErrorCode = (error: unknown, code: string) =>
  */
 export const hasErrorStatus = (error: unknown, status: number) =>
   error instanceof CustomError && error.status === status;
+
+/** A 401 that is not a request for proof (`REAUTH_REQUIRED`): the session itself is gone. */
+export const isSessionRequired = (error: unknown) =>
+  hasErrorStatus(error, HTTP_STATUS.UNAUTHORIZED) && !isReauthRequired(error);
+
+/**
+ * A read the server refuses, or no longer finds, for this user, or answers as
+ * signed out: what the cache held for it from before must not be shown.
+ */
+export const isReadWithdrawn = (error: unknown) =>
+  isSessionRequired(error) ||
+  hasErrorStatus(error, HTTP_STATUS.FORBIDDEN) ||
+  hasErrorStatus(error, HTTP_STATUS.NOT_FOUND);
 
 const STATUS_MESSAGES = new Map<number, string>([
   [HTTP_STATUS.CONTENT_TOO_LARGE, MSG_BODY_TOO_LARGE],

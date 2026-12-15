@@ -4,6 +4,7 @@ import type {
   Cell,
   Column,
   ColumnDef,
+  ColumnSizingState,
   Header,
   HeaderGroup,
   Row,
@@ -19,6 +20,7 @@ import { useShallow } from 'zustand/shallow';
 import { renderDefaultHeader } from '../column-header';
 import { DATA_TABLE_FEATURES } from '../features';
 import { useColumnActions, useColumnStore } from '../store/context';
+import { columnGrows } from '../utils/fill';
 
 interface PinPlacement {
   side: PinSide;
@@ -41,6 +43,13 @@ export interface ColumnRule {
   id: string;
   size: number;
   hidden: boolean;
+  /** Takes an equal share of the room the table has to spare. */
+  grow: boolean;
+  /**
+   * The first end-pinned column: when nothing grows, the room left over opens
+   * before it, so the end-pinned group stays at the table's end.
+   */
+  pushEnd: boolean;
   /** Set while the column is pinned and visible. */
   pinOffset: number | undefined;
 }
@@ -56,7 +65,6 @@ const NO_TABLE_STATE = () => null;
 
 const DEFAULT_COLUMN = {
   minSize: 170,
-  maxSize: 800,
   enableColumnFilter: false,
   header: renderDefaultHeader,
 };
@@ -94,7 +102,8 @@ function buildLayout<TData extends RowData>(
 
 function buildColumnRules<TData extends RowData>(
   table: Table<DataTableFeatures, TData>,
-  layout: TableLayout<TData>
+  layout: TableLayout<TData>,
+  sizing: ColumnSizingState
 ): ColumnRule[] {
   // Definition order, never display order (`getAllLeafColumns`): reordering
   // `<style>` elements makes the browser restyle every element.
@@ -102,11 +111,14 @@ function buildColumnRules<TData extends RowData>(
     .getAllFlatColumns()
     .filter((c) => c.columns.length === 0);
   return leaves.map((column) => {
-    const side = layout.pins[column.id]?.side;
+    const pin = layout.pins[column.id];
+    const side = pin?.side;
     return {
       id: column.id,
       size: column.getSize(),
       hidden: !column.getIsVisible(),
+      grow: columnGrows(column, sizing),
+      pushEnd: side === 'end' && pin?.edge === true,
       pinOffset:
         side === undefined
           ? undefined
@@ -134,7 +146,6 @@ export function useTableInstance<TData extends RowData>(
       columnVisibility: s.columnVisibility,
       columnPinning: s.columnPinning,
       columnSizing: s.columnSizing,
-      columnResizing: s.columnResizing,
     }))
   );
 
@@ -145,16 +156,15 @@ export function useTableInstance<TData extends RowData>(
       columns,
       state,
       onColumnSizingChange: actions.setColumnSizing,
-      onColumnResizingChange: actions.setColumnResizing,
       getRowId,
       defaultColumn: DEFAULT_COLUMN,
       // Rows arrive already searched, sorted and paged — by the server, or by
       // `queryRows` for a client-side list; TanStack only lays out columns.
       manualSorting: true,
       manualFiltering: true,
+      // For `getCanResize` only: the drag is `useColumnResize`'s, because a
+      // growing column starts from its rendered width, not its own.
       enableColumnResizing: true,
-      columnResizeMode: 'onChange',
-      columnResizeDirection: 'rtl',
       enableColumnPinning: true,
     },
     NO_TABLE_STATE
@@ -187,7 +197,7 @@ export function useTableInstance<TData extends RowData>(
     bodyRows,
     // Not memoized on purpose: its inputs change on every resize step anyway,
     // and each rule reaches a memoized `<style>` that compares its numbers.
-    columnRules: buildColumnRules(table, layout),
+    columnRules: buildColumnRules(table, layout, state.columnSizing),
     tableWidth: table.getTotalSize(),
     allColumns: table.getAllColumns(),
   };

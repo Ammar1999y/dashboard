@@ -1,7 +1,5 @@
 import { memo, useCallback } from 'react';
 
-import { DEFAULT_PREFERENCES } from '@app/shared/validation/preferences';
-
 import { colorFormatter } from '@/utils/color-converter';
 
 import { Button } from '@/components/ui/button';
@@ -15,11 +13,13 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
-import { applyPreset, getPresetThemeStyles } from './apply-preset';
+import {
+  applyPreset,
+  DEFAULT_PRESET,
+  getPresetThemeStyles,
+} from './apply-preset';
 import { themePresets } from './presets';
 import { useEditorStore } from './store';
-
-const DEFAULT_PRESET = DEFAULT_PREFERENCES.preset;
 
 const PRIORITY_PRESETS = [
   'blue',

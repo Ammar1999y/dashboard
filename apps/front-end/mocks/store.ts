@@ -11,7 +11,6 @@ import type {
   OtpChannel,
   TwoFactorMethod,
 } from '@app/shared/validation/enums';
-import type { StoredPreferences } from '@app/shared/validation/preferences';
 import type { ReauthMethod } from '@app/shared/validation/reauth';
 import type * as z from 'zod';
 
@@ -325,16 +324,6 @@ export const userSessions = table<MockUserSession>(
   'user-sessions',
   seedUserSessions
 );
-
-/** What the server keeps in `user_preferences`, one row per user that saved. */
-export interface MockPreferences {
-  /** The user's id. */
-  id: EntityID;
-  ui: StoredPreferences;
-  updatedAt: string;
-}
-
-export const preferences = table<MockPreferences>('preferences', () => []);
 
 export const toUserClient = ({
   password: _,

@@ -4,7 +4,7 @@ import type { AccessScope } from '@app/shared/permissions/constants';
 import type { PagePermissions } from '@app/shared/permissions/matrix';
 import type { EntityID } from '@app/shared/types';
 
-import { and, eq, ne, notInArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { rolePermissions, roles } from '@/db/schema';
@@ -14,6 +14,7 @@ import { HTTP_STATUS } from '@app/shared/http-status';
 import { MSG_CREATE_ERROR } from '@app/shared/messages/common';
 import {
   CUSTOM_ROLE_VALUE,
+  DASHBOARD_PAGE_NAMES,
   ROLE_SCOPE,
 } from '@app/shared/permissions/constants';
 import { CUSTOM_ROLE_NAME_PREFIX } from '@app/shared/permissions/roles';
@@ -58,7 +59,8 @@ export function standardRoleFilter(roleId: EntityID) {
  * Per-row UPSERT against `ux_role_permissions_role_page`: unchanged pages keep
  * their row and its `created_at`, changed pages are rewritten in place. `prune`
  * then drops the pages the matrix no longer lists, so the stored set matches it
- * exactly.
+ * exactly — among the pages this release knows: a row a later release wrote
+ * survives a rollback's edits for that release to read again.
  */
 export async function writeRoleMatrix(
   tx: Tx,
@@ -84,6 +86,7 @@ export async function writeRoleMatrix(
     await tx.delete(rolePermissions).where(
       and(
         eq(rolePermissions.roleId, roleId),
+        inArray(rolePermissions.pageName, DASHBOARD_PAGE_NAMES),
         notInArray(
           rolePermissions.pageName,
           rows.map((r) => r.pageName)

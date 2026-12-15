@@ -50,7 +50,7 @@ export const matchesEnrolment = (
 
 /** `two_factor_methods` is read ordered by the method enum, then the contact. */
 export const sortedMethods = (methods: readonly MockTwoFactorMethod[]) =>
-  methods.toSorted(
+  [...methods].sort(
     (a, b) =>
       TWO_FACTOR_METHODS.indexOf(a.method) -
         TWO_FACTOR_METHODS.indexOf(b.method) ||
@@ -146,7 +146,7 @@ export function offeredMethods(
   });
 
   return offered
-    .toSorted((a, b) => {
+    .sort((a, b) => {
       if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
       const byPriority = METHOD_PRIORITY[a.method] - METHOD_PRIORITY[b.method];
       return byPriority === 0

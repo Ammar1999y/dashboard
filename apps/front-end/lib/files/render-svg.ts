@@ -93,6 +93,17 @@ function withIntrinsicSize(source: string): string | null {
   return new XMLSerializer().serializeToString(doc);
 }
 
+/** Rejects with a plain `Error` when the browser exports nothing. */
+export function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (blob) =>
+        blob ? resolve(blob) : reject(new Error('the canvas exported nothing')),
+      'image/png'
+    );
+  });
+}
+
 /**
  * Renders `source` as an IMAGE, never into the page, to a PNG whose longest
  * side is brought within `minEdge` and `maxEdge`. An image runs no script and
@@ -128,15 +139,7 @@ export async function renderSvg(
     if (!context) throw new Error('no 2D canvas context');
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
 
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (blob) =>
-          blob
-            ? resolve(blob)
-            : reject(new Error('the canvas exported nothing')),
-        'image/png'
-      );
-    });
+    return await canvasToPng(canvas);
   } finally {
     URL.revokeObjectURL(url);
   }

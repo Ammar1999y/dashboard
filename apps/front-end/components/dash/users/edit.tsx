@@ -36,6 +36,7 @@ import { FormHeader } from '../shared/form-header';
 import { useEntityMutations } from '../shared/use-entity-mutations';
 import { userEntity } from './entity';
 import { UserFields } from './fields';
+import { CUSTOM_OPTION } from './role-combobox';
 import { UserSecurity } from './security';
 
 /**
@@ -84,6 +85,12 @@ const UserEditForm = memo(({ record }: { record: UserDetail }) => {
     }),
     [record.emailVerified, record.phoneNumber, record.phoneNumberVerified]
   );
+  const currentRole = useMemo(() => {
+    if (record.roleId === CUSTOM_ROLE_VALUE) return CUSTOM_OPTION;
+    return record.roleId && record.role
+      ? { id: record.roleId, label: record.role.roleName }
+      : undefined;
+  }, [record.roleId, record.role]);
 
   // `record` is the baseline, not the cache: a refetch while the form is open
   // must not move what "changed" is measured against.
@@ -131,6 +138,11 @@ const UserEditForm = memo(({ record }: { record: UserDetail }) => {
 
       const afterUpdate = () => {
         if (endsSessions) clearCachedSessions(queryClient, record.id);
+        // The row's `canDelete` may now hold, which only the server can tell.
+        if (roleChanged || payload.permissions)
+          void queryClient.invalidateQueries({
+            queryKey: userEntity.keys.list,
+          });
         if (!roleChanged) return;
         cacheRoleUsersCount(queryClient, record.roleId, -1);
         cacheRoleUsersCount(queryClient, data.roleId, 1);
@@ -163,7 +175,11 @@ const UserEditForm = memo(({ record }: { record: UserDetail }) => {
   return (
     <Form methods={methods} onSubmit={onSubmit}>
       <FormHeader title='تعديل المستخدم' cancelHref={userEntity.route} />
-      <UserFields isEdit verification={verification} />
+      <UserFields
+        isEdit
+        verification={verification}
+        currentRole={currentRole}
+      />
     </Form>
   );
 });

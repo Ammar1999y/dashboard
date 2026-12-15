@@ -1,0 +1,169 @@
+diff --git a/lib/index.js b/lib/index.js
+index ed2272b..73642d7 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -146,22 +146,25 @@ function exitLiteralAutolink(token) {
+  * @type {FromMarkdownTransform}
+  */
+ function transformGfmAutolinkLiterals(tree) {
++  // Patched: these patterns had lookbehinds, a syntax error in Safari before
++  // 16.4. Each replacer checks that boundary first instead; a rejected match
++  // is retried one character later, where the lookbehind's failed position
++  // left the scan too. The URL and email patterns match their boundary
++  // instead: checked afterwards, every candidate inside a long run without
++  // spaces would rescan the rest of it.
+   findAndReplace(
+     tree,
+     [
+       [
+-        /(?<![\da-z])(https?:\/\/|www(?=\.))([\w-]*\.[\w\-.]*)([^\t\n\r ]*)/gi,
++        /(^|[^\da-z])(https?:\/\/|www(?=\.))([\w-]*\.[\w\-.]*)([^\t\n\r ]*)/gi,
+         findUrl
+       ],
+       [
+-        /(?<![\w+\-.@])xmpp:([\w+\-.]+)@([\w-]+(?:\.[\w-]+)+)(\/(?:[\w\-/]|\.(?=[\dA-Za-z]))*)?/g,
++        /xmpp:([\w+\-.]+)@([\w-]+(?:\.[\w-]+)+)(\/(?:[\w\-/]|\.(?=[\dA-Za-z]))*)?/g,
+         findXmpp
+       ],
+-      [/(?<![\w+\-.@])mailto:([\w+\-.]+)@([\w-]+(?:\.[\w-]+)+)/g, findMailto],
+-      [
+-        /(?<![\w+\-.]|(?:^|[^\d@A-Za-z])(?:mailto|xmpp):)([\w+\-.]+)@([\w-]+(?:\.[\w-]+)+)/g,
+-        findEmail
+-      ]
++      [/mailto:([\w+\-.]+)@([\w-]+(?:\.[\w-]+)+)/g, findMailto],
++      [/(^|[^\w+\-.])([\w+\-.]+)@([\w-]+(?:\.[\w-]+)+)/g, findEmail]
+     ],
+     {ignore: ['link', 'linkReference']}
+   )
+@@ -173,6 +176,8 @@ function transformGfmAutolinkLiterals(tree) {
+  * @type {ReplaceFunction}
+  * @param {string} _
+  *   Whole match.
++ * @param {string} before
++ *   The character before the URL, empty at the start.
+  * @param {string} protocol
+  *   Protocol (`http://`, `https://`) or `www`.
+  * @param {string} domain
+@@ -184,9 +189,9 @@ function transformGfmAutolinkLiterals(tree) {
+  * @returns {Array<PhrasingContent> | Link | false}
+  *   Link, link and trailing text, or `false` if not a URL.
+  */
+-function findUrl(_, protocol, domain, path, match) {
++function findUrl(_, before, protocol, domain, path, match) {
+   // Not an expected previous character.
+-  if (!previous(match)) {
++  if (!previous({...match, index: match.index + before.length})) {
+     return false
+   }
+ 
+@@ -214,11 +219,18 @@ function findUrl(_, protocol, domain, path, match) {
+     position: undefined
+   }
+ 
++  /** @type {Array<PhrasingContent>} */
++  const nodes = [result]
++
++  if (before) {
++    nodes.unshift({type: 'text', value: before, position: undefined})
++  }
++
+   if (parts[1]) {
+-    return [result, {type: 'text', value: parts[1], position: undefined}]
++    nodes.push({type: 'text', value: parts[1], position: undefined})
+   }
+ 
+-  return result
++  return nodes
+ }
+ 
+ /**
+@@ -227,6 +239,8 @@ function findUrl(_, protocol, domain, path, match) {
+  * @type {ReplaceFunction}
+  * @param {string} _
+  *   Whole match.
++ * @param {string} before
++ *   The character before the email, empty at the start.
+  * @param {string} atext
+  *   Local part.
+  * @param {string} label
+@@ -234,18 +248,24 @@ function findUrl(_, protocol, domain, path, match) {
+  * @returns {Link | false}
+  *   Link, or `false` if not an email.
+  */
+-function findEmail(_, atext, label) {
+-  if (/[\d\-_]$/.test(label)) {
++function findEmail(_, before, atext, label, match) {
++  if (
++    afterScheme({...match, index: match.index + before.length}) ||
++    /[\d\-_]$/.test(label)
++  ) {
+     return false
+   }
+ 
+-  return {
++  /** @type {Link} */
++  const link = {
+     type: 'link',
+     title: null,
+     url: 'mailto:' + atext + '@' + label,
+     children: [{type: 'text', value: atext + '@' + label, position: undefined}],
+     position: undefined
+   }
++
++  return before ? [{type: 'text', value: before, position: undefined}, link] : link
+ }
+ 
+ /**
+@@ -261,7 +281,11 @@ function findEmail(_, atext, label) {
+  * @returns {Link | false}
+  *   Link, or `false` if not an email.
+  */
+-function findMailto(_, atext, label) {
++function findMailto(_, atext, label, match) {
++  if (/[\w+\-.@]/.test(charBefore(match))) {
++    return false
++  }
++
+   if (/[\d\-_]$/.test(label)) {
+     return false
+   }
+@@ -296,6 +320,7 @@ function findMailto(_, atext, label) {
+  */
+ function findXmpp(matchValue, atext, label, resource, match) {
+   if (
++    /[\w+\-.@]/.test(charBefore(match)) ||
+     /[\d\-_]$/.test(label) ||
+     (resource &&
+       (!/[A-Za-z]$/.test(resource) ||
+@@ -397,6 +422,31 @@ function splitUrl(url) {
+   return [url, trail]
+ }
+ 
++/**
++ * @param {RegExpMatchObject} match
++ * @returns {string}
++ *   The character before the match, empty at the start.
++ */
++function charBefore(match) {
++  return match.input.charAt(match.index - 1)
++}
++
++/**
++ * @param {RegExpMatchObject} match
++ * @returns {boolean}
++ *   Whether the match follows `mailto:` or `xmpp:` that itself starts a word.
++ */
++function afterScheme(match) {
++  return ['mailto:', 'xmpp:'].some((scheme) => {
++    const at = match.index - scheme.length
++    return (
++      at >= 0 &&
++      match.input.startsWith(scheme, at) &&
++      !/[\d@A-Za-z]/.test(match.input.charAt(at - 1))
++    )
++  })
++}
++
+ /**
+  * Check if the character before a match is allowed.
+  *

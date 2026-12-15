@@ -3,24 +3,13 @@ import type { VerifiedPasswordProof } from '@/lib/auth/login-guard';
 import { and, eq } from 'drizzle-orm';
 
 import { db, withTransaction } from '@/db';
-import { accounts, userPreferences, users } from '@/db/schema';
+import { accounts, users } from '@/db/schema';
 
-import {
-  changePassword,
-  getPreferences,
-  updatePreferences,
-  updateSelf,
-} from '@app/shared/api/users';
+import { changePassword, updateSelf } from '@app/shared/api/users';
 import { CustomError } from '@app/shared/error-class';
 import { HTTP_STATUS } from '@app/shared/http-status';
-import {
-  MSG_FETCH_ERROR,
-  MSG_FETCHED,
-  MSG_UPDATE_ERROR,
-  MSG_UPDATED,
-} from '@app/shared/messages/common';
+import { MSG_UPDATE_ERROR, MSG_UPDATED } from '@app/shared/messages/common';
 import { userMsg } from '@app/shared/messages/users';
-import { sanitizePreferences } from '@app/shared/validation/preferences';
 
 import { auditLog, getAuditMeta } from '@/lib/audit';
 import { CREDENTIAL_PROVIDER_ID } from '@/lib/auth/credential';
@@ -202,69 +191,5 @@ export const changePasswordBinding = bind(changePassword, {
     });
 
     return { message: userMsg.passwordChanged, data: null };
-  },
-});
-
-export const getPreferencesBinding = bind(getPreferences, {
-  rateLimit: { scope: 'users.me.preferences.get', limit: 60, by: 'user' },
-  failure: MSG_FETCH_ERROR,
-  detail: {
-    summary: 'Read the current dashboard appearance',
-    description:
-      'Answers the stored document, or the defaults with `updatedAt: null` when nothing has been saved — never 404, because the client needs a total document to reconcile its local copy against either way. `updatedAt` is the server-side write time, for a last-write-wins reconcile against a local copy.',
-    tags: ['Account'],
-  },
-  handler: async ({ actor }) => {
-    const [row] = await db
-      .select({ ui: userPreferences.ui, updatedAt: userPreferences.updatedAt })
-      .from(userPreferences)
-      .where(eq(userPreferences.userId, actor.userId));
-
-    // Defaults, not 404: the client reconciles against a total document.
-    return {
-      message: MSG_FETCHED,
-      data: {
-        preferences: sanitizePreferences(row?.ui),
-        updatedAt: row?.updatedAt.toISOString() ?? null,
-      },
-    };
-  },
-});
-
-/**
- * `PUT`, not `PATCH`: `HttpMethod` is a closed set the 405 boundary answers from.
- * No audit entry: `audit_logs` has no retention sweep, and a debounced slider
- * would fill it with rows nobody reads.
- */
-export const updatePreferencesBinding = bind(updatePreferences, {
-  rateLimit: {
-    scope: 'users.me.preferences.put',
-    limit: 30,
-    failClosed: true,
-    by: 'user',
-  },
-  failure: MSG_UPDATE_ERROR,
-  detail: {
-    summary: 'Replace the dashboard appearance',
-    description:
-      'Replaces the whole document; a partial body is rejected. Answers the new `updatedAt`. Rate limited per user, so a client bound to a slider must debounce.',
-    tags: ['Account'],
-  },
-  handler: async ({ body: input, actor }) => {
-    const [row] = await db
-      .insert(userPreferences)
-      .values({ userId: actor.userId, ui: input })
-      .onConflictDoUpdate({
-        target: userPreferences.userId,
-        set: { ui: input },
-      })
-      .returning({ updatedAt: userPreferences.updatedAt });
-    if (!row)
-      throw new CustomError(MSG_UPDATE_ERROR, HTTP_STATUS.INTERNAL_ERROR);
-
-    return {
-      message: MSG_UPDATED,
-      data: { updatedAt: row.updatedAt.toISOString() },
-    };
   },
 });

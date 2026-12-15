@@ -37,8 +37,10 @@ import {
   toPermissionRows,
 } from '@app/shared/permissions/matrix';
 import {
+  actorCovers,
   holdsActionOn,
   resolveActionScope,
+  rowActions,
   validatePermissionScope,
 } from '@app/shared/permissions/scope';
 import { validID } from '@app/shared/utils';
@@ -337,7 +339,7 @@ function editUserAsAdmin({
 
 export const usersHandlers = [
   mock(listUsers, ({ request }) => {
-    const { userId, scope } = requirePermission('users', 'view');
+    const { userId, scope, permissions } = requirePermission('users', 'view');
     return {
       message: MSG_FETCHED,
       ...queryTable(
@@ -349,7 +351,14 @@ export const usersHandlers = [
               u.role.scope !== ROLE_SCOPE.SYSTEM &&
               (scope === 'all' || u.createdBy === userId)
           )
-          .map(toListRow),
+          .map((user) => ({
+            ...toListRow(user),
+            ...rowActions(permissions, userId, 'users', {
+              createdBy: user.createdBy,
+              covered: actorCovers(permissions, targetRoleMatrix(user)),
+              self: user.id === userId,
+            }),
+          })),
         new URL(request.url),
         {
           filterableColumns: USERS_FILTER_COLUMNS,

@@ -8,7 +8,11 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useDropzone } from 'react-dropzone';
 import { toast } from 'sonner';
-import { MSG_PROCESSING_FAILED, MSG_SVG_CONVERTED } from '@/constants/messages';
+import {
+  MSG_NO_FILES_ATTACHED,
+  MSG_PROCESSING_FAILED,
+  MSG_SVG_CONVERTED,
+} from '@/constants/messages';
 import { ACCEPT_IMAGES_WITH_SVG } from '@/lib/files/accept';
 import { prepareFile } from '@/lib/files/prepare';
 import { toastError } from '@/lib/toast-error';
@@ -52,6 +56,8 @@ interface FileUploadProps {
   /** Replaces the default size/count/format line. */
   dropzoneHelperText?: string;
   inputId?: string;
+  /** A disabled form: files show, but none is added, removed or moved. */
+  disabled?: boolean;
 }
 
 export const FileUpload = memo(
@@ -65,6 +71,7 @@ export const FileUpload = memo(
     dropzoneTextClassName,
     dropzoneHelperText,
     inputId,
+    disabled = false,
   }: FileUploadProps) => {
     const [files, setFiles] = useState(initialFiles);
     const limits = useMemo(
@@ -78,14 +85,16 @@ export const FileUpload = memo(
     const createPreview = usePreviewUrls(files);
     // Files still being compressed: they hold slots before they reach `files`.
     const pendingCount = useRef(0);
-    // Aborted on unmount: nothing may create a preview or toast after it.
+    // Aborted on unmount and when the form turns read-only: nothing may add a
+    // file, create a preview or toast after it.
     const controller = useRef(new AbortController());
 
     useEffect(() => {
+      if (disabled) return;
       const current = new AbortController();
       controller.current = current;
       return () => current.abort();
-    }, []);
+    }, [disabled]);
 
     useEffect(() => {
       onFilesChange?.(files);
@@ -173,7 +182,7 @@ export const FileUpload = memo(
       accept,
       maxFiles,
       multiple: !isSingleMode,
-      disabled: isSingleMode && files.length > 0,
+      disabled: disabled || (isSingleMode && files.length > 0),
     });
 
     const totalSize = files.reduce(
@@ -183,13 +192,16 @@ export const FileUpload = memo(
 
     return (
       <div className={cn('w-full space-y-4', className)}>
-        {(!isSingleMode || files.length === 0) && (
+        {(files.length === 0 || (!isSingleMode && !disabled)) && (
           <div
             {...getRootProps({ role: 'button' })}
             className={cn(
               'relative flex w-full flex-col items-center justify-center gap-4 rounded-2xl border border-dashed bg-muted/30 px-4 py-8 text-center transition-all duration-300 hover:border-primary hover:bg-primary/5',
-              isDragActive && 'border-primary bg-primary/10'
+              isDragActive && 'border-primary bg-primary/10',
+              disabled &&
+                'pointer-events-none opacity-50 hover:border-border hover:bg-muted/30'
             )}
+            aria-disabled={disabled || undefined}
           >
             <input {...getInputProps()} id={inputId} />
             <div className='rounded-full bg-primary/10 p-4'>
@@ -205,14 +217,22 @@ export const FileUpload = memo(
                   dropzoneTextClassName
                 )}
               >
-                {dropzoneText ?? getDropzoneText(accept, maxFiles)}{' '}
-                <span className='text-primary hover:underline'>
-                  اضغط للاستعراض
-                </span>
+                {disabled ? (
+                  MSG_NO_FILES_ATTACHED
+                ) : (
+                  <>
+                    {dropzoneText ?? getDropzoneText(accept, maxFiles)}{' '}
+                    <span className='text-primary hover:underline'>
+                      اضغط للاستعراض
+                    </span>
+                  </>
+                )}
               </p>
-              <p className='text-xs text-muted-foreground'>
-                {dropzoneHelperText || getHelperText(limits)}
-              </p>
+              {!disabled && (
+                <p className='text-xs text-muted-foreground'>
+                  {dropzoneHelperText || getHelperText(limits)}
+                </p>
+              )}
             </div>
           </div>
         )}
@@ -220,7 +240,7 @@ export const FileUpload = memo(
         {isSingleMode && files[0] && (
           <FileCard
             file={files[0]}
-            onRemove={handleRemove}
+            onRemove={disabled ? undefined : handleRemove}
             onZoom={imageZoomDialog.open}
             onDownload={downloadFile}
           />
@@ -237,14 +257,19 @@ export const FileUpload = memo(
                   {formatBytes(totalSize)}
                 </span>
               </div>
-              <Button
-                variant='destructiveGhost'
-                size='sm'
-                onClick={handleClearAll}
-              >
-                <Icon icon='solar:trash-bin-trash-linear' className='size-4' />
-                حذف الكل
-              </Button>
+              {!disabled && (
+                <Button
+                  variant='destructiveGhost'
+                  size='sm'
+                  onClick={handleClearAll}
+                >
+                  <Icon
+                    icon='solar:trash-bin-trash-linear'
+                    className='size-4'
+                  />
+                  حذف الكل
+                </Button>
+              )}
             </div>
 
             <SortableList
@@ -258,10 +283,10 @@ export const FileUpload = memo(
                   <SortableListItem key={file.id} id={file.id}>
                     <FileCard
                       file={file}
-                      onRemove={handleRemove}
+                      onRemove={disabled ? undefined : handleRemove}
                       onZoom={imageZoomDialog.open}
                       onDownload={downloadFile}
-                      showDragHandle
+                      showDragHandle={!disabled}
                     />
                   </SortableListItem>
                 ))}

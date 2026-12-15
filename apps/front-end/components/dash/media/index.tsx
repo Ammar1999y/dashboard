@@ -32,6 +32,7 @@ import { useWidthClass } from '@/hooks/use-width-class';
 import { ErrorState } from '@/components/ui/error-state';
 import { LoadingState } from '@/components/ui/loading-state';
 
+import { RequireGrant } from '../shared/access';
 import { useMediaAccess } from './access';
 import { ActionBar } from './action-bar';
 import { AskDialog } from './ask-dialog';
@@ -40,6 +41,7 @@ import { setClip } from './clip';
 import ConfirmDialog from './confirm-dialog';
 import { MediaContextValue } from './context';
 import { DeleteDialog, InUseDialog } from './delete-dialog';
+import { resetMediaDialogs } from './dialogs';
 import { DragOverlays, useDragAndDrop } from './drag-drop';
 import { FolderPickerDialog } from './folder-picker';
 import { ItemMenu } from './item-menu';
@@ -84,6 +86,8 @@ function Manager({ initialFolder }: { initialFolder: EntityID | null }) {
   });
   const queryClient = useQueryClient();
   const access = useMediaAccess();
+  // Never re-created: a Strict Mode remount would leave it aborted.
+  const [lifetime] = useState(() => new AbortController());
   const root = useRef<HTMLDivElement>(null);
   const browse = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -105,8 +109,14 @@ function Manager({ initialFolder }: { initialFolder: EntityID | null }) {
     []
   );
   const ctx = useMemo<MediaContext>(
-    () => ({ queryClient, access, focusBrowser, pickFiles }),
-    [queryClient, access, focusBrowser, pickFiles]
+    () => ({
+      queryClient,
+      access,
+      signal: lifetime.signal,
+      focusBrowser,
+      pickFiles,
+    }),
+    [queryClient, access, lifetime, focusBrowser, pickFiles]
   );
 
   const onPicked = useCallback(
@@ -127,12 +137,14 @@ function Manager({ initialFolder }: { initialFolder: EntityID | null }) {
 
   useEffect(
     () => () => {
+      lifetime.abort();
+      resetMediaDialogs();
       disposeUploads();
       setSelection(EMPTY_SELECTION);
       setClip(null);
       closeMenu();
     },
-    []
+    [lifetime]
   );
 
   return (
@@ -181,6 +193,14 @@ function Manager({ initialFolder }: { initialFolder: EntityID | null }) {
 
 /** The media library: its folders and files, in columns, a grid or a list. */
 export default function MediaLibrary() {
+  return (
+    <RequireGrant resource='media' action='view'>
+      <Library />
+    </RequireGrant>
+  );
+}
+
+function Library() {
   const { isReady, query } = useRouter();
   if (!isReady) return <LoadingState />;
   const raw = query[FOLDER_PARAM];

@@ -4,6 +4,14 @@ import { DASHBOARD_PAGE_NAMES } from '../permissions/constants';
 import { permissionSchema } from '../validation/permissions';
 import { dateTime, uuid } from './common';
 
+/** What the caller may do to a listed user or role; one instance, so one sentence each. */
+export const rowActionsSchema = z.object({
+  canEdit: z.boolean(),
+  canDelete: z.boolean(),
+});
+
+export type RowActions = z.output<typeof rowActionsSchema>;
+
 const permissionRowSchema = z.object({
   id: uuid(),
   roleName: z.string(),
@@ -12,6 +20,7 @@ const permissionRowSchema = z.object({
   createdAt: dateTime(),
   updatedAt: dateTime(),
   usersCount: z.number().int().nonnegative(),
+  ...rowActionsSchema.shape,
 });
 
 export const permissionRowsSchema = z.array(permissionRowSchema);
