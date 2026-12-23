@@ -154,6 +154,8 @@ describe('PostgreSQL varchar counts the same unit', () => {
       z.string().max(ROLE_DESCRIPTION_MAX).safeParse(description).success
     ).toBe(false);
 
-    expect(insertDescription(description)).rejects.toThrow();
+    const before = await db.select({ id: roles.id }).from(roles);
+    await expect(insertDescription(description)).rejects.toThrow();
+    expect(await db.select({ id: roles.id }).from(roles)).toEqual(before);
   });
 });

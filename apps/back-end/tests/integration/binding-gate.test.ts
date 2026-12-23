@@ -4,7 +4,7 @@
  * authorisation walk of `mutating-route-authorization.test.ts` run over every
  * binding, with the captcha refusal the gate now owns.
  */
-import { beforeAll, describe, expect, test } from 'bun:test';
+import { beforeAll, describe, expect, setSystemTime, test } from 'bun:test';
 import type { SeededUser, SignedInSession } from '../helpers/session';
 import type { AnyBinding } from '@/lib/http/binding';
 
@@ -587,18 +587,30 @@ describe('the per-IP admission limit', () => {
     const binding = seeded(permissions ?? null);
     const ip = freshIp();
     const token = await forgedToken();
-    const statuses: number[] = [];
-    for (let sent = 0; sent <= PRE_AUTH_LIMIT; sent += 1) {
-      const response = await send(binding, ip, token);
-      statuses.push(response.status);
-    }
-    const cookieless = await send(binding, ip);
+    // Keep the burst in one fixed window even when CI crosses a minute.
+    const start = Date.now();
+    setSystemTime(start);
+    try {
+      const statuses: number[] = [];
+      for (let sent = 0; sent <= PRE_AUTH_LIMIT; sent += 1) {
+        const response = await send(binding, ip, token);
+        statuses.push(response.status);
+      }
+      const cookieless = await send(binding, ip);
 
-    expect(statuses.slice(0, PRE_AUTH_LIMIT)).toEqual(
-      Array.from({ length: PRE_AUTH_LIMIT }, () => HTTP_STATUS.UNAUTHORIZED)
-    );
-    expect(statuses.at(-1)).toBe(HTTP_STATUS.TOO_MANY_REQUESTS);
-    expect(cookieless.status).toBe(HTTP_STATUS.UNAUTHORIZED);
-    expect(charged(binding.entry.path, ip)).toBe(PRE_AUTH_LIMIT);
+      expect(statuses.slice(0, PRE_AUTH_LIMIT)).toEqual(
+        Array.from({ length: PRE_AUTH_LIMIT }, () => HTTP_STATUS.UNAUTHORIZED)
+      );
+      expect(statuses.at(-1)).toBe(HTTP_STATUS.TOO_MANY_REQUESTS);
+      expect(cookieless.status).toBe(HTTP_STATUS.UNAUTHORIZED);
+      expect(charged(binding.entry.path, ip)).toBe(PRE_AUTH_LIMIT);
+
+      setSystemTime(start + 60_000);
+      const nextWindow = await send(binding, ip, token);
+      expect(nextWindow.status).toBe(HTTP_STATUS.UNAUTHORIZED);
+      expect(charged(binding.entry.path, ip)).toBe(1);
+    } finally {
+      setSystemTime();
+    }
   });
 });

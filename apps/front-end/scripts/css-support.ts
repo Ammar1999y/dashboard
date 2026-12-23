@@ -214,6 +214,15 @@ const TARGETS = browserslist(QUERY).map((target) => {
   return { target, agent, version, number: Number.parseFloat(version) };
 });
 
+export const CSS_TARGETS = [...new Set(TARGETS.map(({ agent }) => agent))].map(
+  (agent) => {
+    const versions = TARGETS.filter((target) => target.agent === agent).map(
+      (target) => target.number
+    );
+    return agent + Math.min(...versions);
+  }
+);
+
 type Stats = Record<string, Record<string, string>>;
 
 function caniuseStats(id: string): Stats {

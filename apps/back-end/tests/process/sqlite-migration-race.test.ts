@@ -35,8 +35,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { processOutput } from '@/scripts/process-output';
+
 import { RATE_LIMIT_SCHEMA_VERSION } from '@/lib/rate-limit/store';
-import { BUSY_TIMEOUT_MS } from '@/lib/sqlite/database';
+import { BUSY_TIMEOUT_MS, openDatabase } from '@/lib/sqlite/database';
+import { openConnection } from '@/lib/sqlite/driver';
 
 const CHILD = path.join(
   import.meta.dir,
@@ -92,23 +95,14 @@ async function raceOpens(count: number): Promise<{
     })
   );
 
-  const settled = await Promise.all(
-    children.map(async (child) => {
-      const [out, err, code] = await Promise.all([
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-        child.exited,
-      ]);
-      return { out: out.trim(), err, code };
-    })
-  );
+  const settled = await Promise.all(children.map(processOutput));
 
   const reports: ChildReport[] = [];
   const failures: { code: number; stderr: string }[] = [];
   for (const result of settled) {
-    if (result.code === 0 && result.out)
-      reports.push(JSON.parse(result.out) as ChildReport);
-    else failures.push({ code: result.code, stderr: result.err });
+    if (result.code === 0 && result.stdout.trim())
+      reports.push(JSON.parse(result.stdout) as ChildReport);
+    else failures.push({ code: result.code, stderr: result.stderr });
   }
   return { reports, failures };
 }
@@ -118,6 +112,28 @@ function firstLines(stderr: string): string {
 }
 
 describe('concurrent first-open of the rate-limit store', () => {
+  test('a held lock exhausts the WAL budget without running a migration', () => {
+    const file = path.join(scratch.dir, 'held.db');
+    const owner = openConnection(file);
+    try {
+      owner.exec('BEGIN IMMEDIATE');
+      const start = performance.now();
+      expect(() =>
+        openDatabase({
+          path: file,
+          durability: 'process-crash-safe',
+          migrations: [(db) => db.exec('CREATE TABLE probe (id INTEGER)')],
+        })
+      ).toThrow(expect.objectContaining({ code: 'SQLITE_BUSY' }));
+      const elapsed = performance.now() - start;
+      expect(elapsed).toBeGreaterThanOrEqual(BUSY_TIMEOUT_MS - 20);
+      expect(elapsed).toBeLessThan(BUSY_TIMEOUT_MS * 2);
+      expect(owner.pragmaValue('user_version')).toBe(0);
+    } finally {
+      owner.close();
+    }
+  });
+
   test('no racing process fails inside the migration', async () => {
     const { failures } = await raceOpens(RACERS);
 

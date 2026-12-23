@@ -1,4 +1,4 @@
-import { colorFormatter, hslToRgb, rgbToHex } from '@/utils/color-converter';
+import { colorFormatter, hslToRgb, rgbToHex } from '../utils/color-converter';
 
 const PRIMARY_HUE = 172;
 const PRIMARY_SATURATION = 98;

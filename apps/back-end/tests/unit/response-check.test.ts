@@ -15,9 +15,9 @@ import {
   spyOn,
   test,
 } from 'bun:test';
-import type { createApp as CreateApp } from '@/app';
 import type { PaginationMeta } from '@app/shared/types/api';
 
+import { createApp } from '@/app';
 import * as z from 'zod';
 
 import { endpoint } from '@app/shared/api/endpoint';
@@ -473,10 +473,9 @@ describe('a binding under the runner', () => {
     },
   });
   const next: { answer: 'ok' | 'extra' | CustomError } = { answer: 'ok' };
-  const state: { app: ReturnType<typeof CreateApp> | null } = { app: null };
+  const state: { app: ReturnType<typeof createApp> | null } = { app: null };
 
-  beforeAll(async () => {
-    const { createApp } = await import('@/app');
+  beforeAll(() => {
     state.app = createApp({
       bindings: [
         bind(entry, {

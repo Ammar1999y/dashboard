@@ -7,11 +7,16 @@ export const BUN_TEST_VALUE_FLAGS: readonly string[] = [
   '--changed',
   '--coverage-dir',
   '--coverage-reporter',
+  '--environment',
+  '--files-from',
+  '--globals',
+  '--isolate',
   '--max-concurrency',
   '--parallel',
   '--parallel-delay',
   '--path-ignore-patterns',
   '--reporter',
+  '--reporter-junit-suites',
   '--reporter-outfile',
   '--rerun-each',
   '--retry',
@@ -36,6 +41,11 @@ export type ForwardedArguments =
 export function splitForwardedArguments(
   forwarded: readonly string[]
 ): ForwardedArguments {
+  if (forwarded.some((argument) => argument.startsWith('--files-from=')))
+    return {
+      refused:
+        'run.ts selects files by tier. Pass one file name to narrow the selection.',
+    };
   const bare = forwarded.filter((argument) =>
     BUN_TEST_VALUE_FLAGS.includes(argument)
   );

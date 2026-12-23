@@ -8,7 +8,7 @@
 # refuses an image whose Bun is older than `packageManager`, and `server.ts`
 # logs when it is newer, so a forgotten bump here fails the build or shows in
 # the boot log rather than passing silently.
-FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS manifests
+FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS manifests
 WORKDIR /app
 # The install guard would otherwise try to repair the toolchain over the
 # network; inside a build the image IS the toolchain.
@@ -34,13 +34,21 @@ COPY packages/shared packages/shared
 COPY apps/back-end apps/back-end
 WORKDIR /app/apps/back-end
 RUN bun run build
-# For the machine building the image, which is the one that runs it.
+# Machine code and the shared-runtime probe must match the runtime stage.
+ARG API_COMPILER=aot
 RUN case "$(uname -m)" in \
       x86_64) arch=x64 ;; \
       aarch64) arch=arm64 ;; \
       *) echo "no compile target for $(uname -m)" >&2; exit 1 ;; \
     esac \
-  && bun scripts/build-binary.ts --target="bun-linux-$arch" --outfile=/compiled/api
+  && case "$API_COMPILER" in \
+       aot) set -- --aot ;; \
+       bytecode) set -- ;; \
+       *) echo "unknown API_COMPILER: $API_COMPILER" >&2; exit 1 ;; \
+     esac \
+  && bun --no-env-file scripts/build-binary.ts --target="bun-linux-$arch" --outfile=/compiled/api "$@" \
+  && bun compile scripts/healthcheck.ts --no-compile-runtime \
+       --disallow-code-generation-from-strings=strict --outfile=/compiled/healthcheck.aot
 # The executable boots here in production posture before the image exists, so
 # one that cannot start on Linux fails the build and the running release stays.
 # Throwaway values; PostgreSQL is deliberately unreachable (`scripts/smoke.ts`).
@@ -82,8 +90,9 @@ COPY packages/shared packages/shared
 COPY apps/back-end apps/back-end
 # The server runs from this executable. The sources and production
 # dependencies above stay for the operator scripts run inside the container:
-# `db:migrate`, `create-admin`, the health check and the preflights.
+# `db:migrate`, `create-admin` and the preflights.
 COPY --from=verify /compiled/api /app/bin/api
+COPY --from=verify /compiled/healthcheck.aot /app/bin/healthcheck.aot
 # `SQLITE_DIR` as `reports/coolify-deployment.md` §4 sets it; the two must
 # agree. A new named volume inherits this owner and mode; one created while the
 # process ran as root needs the one-time `chown` described there.

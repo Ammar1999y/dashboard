@@ -1,7 +1,7 @@
 /* eslint-disable unicorn/no-process-exit -- CLI entry point: the exit code IS
    this tool's result contract, which is the case the rule excepts */
 /**
- * `bun scripts/build-binary.ts --target=bun-linux-x64 --outfile=<path>`:
+ * `bun scripts/build-binary.ts --target=bun-linux-x64 --outfile=<path> [--aot]`:
  * compiles the server and the SVG worker into one standalone executable.
  *
  * Production runs what this writes: the Dockerfile compiles it for the build
@@ -16,9 +16,15 @@
  * These are tripwires for the cases found, not proof: a changed evaluation
  * order or an aliased loader passes them, and only running the output shows it.
  */
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import type { BunPlugin } from 'bun';
+
+import { compileRoutes } from '@/server/elysia/compile';
+
+import { buildEnv } from './build-env';
 
 const BACK_END = path.resolve(import.meta.dir, '..');
 const REPOSITORY = path.resolve(BACK_END, '../..');
@@ -35,19 +41,23 @@ const ARGON2_PREBUILDS = {
 
 type Target = keyof typeof ARGON2_PREBUILDS;
 
-const USAGE = `usage: bun scripts/build-binary.ts --target=<${Object.keys(ARGON2_PREBUILDS).join('|')}> --outfile=<path>`;
+const USAGE = `usage: bun scripts/build-binary.ts --target=<${Object.keys(ARGON2_PREBUILDS).join('|')}> --outfile=<path> [--aot]`;
 
 function fail(message: string): never {
   console.error(message);
   process.exit(1);
 }
 
-function readArgs(): { target: Target; outfile: string } {
-  let values: Record<string, string | undefined>;
+function readArgs(): { aot: boolean; target: Target; outfile: string } {
+  let values;
   try {
     ({ values } = parseArgs({
       args: process.argv.slice(2),
-      options: { target: { type: 'string' }, outfile: { type: 'string' } },
+      options: {
+        target: { type: 'string' },
+        outfile: { type: 'string' },
+        aot: { type: 'boolean', default: false },
+      },
       strict: true,
       allowPositionals: false,
     }));
@@ -57,10 +67,41 @@ function readArgs(): { target: Target; outfile: string } {
   const { target, outfile } = values;
   if (!target || !outfile || !Object.hasOwn(ARGON2_PREBUILDS, target))
     fail(USAGE);
-  return { target: target as Target, outfile: path.resolve(outfile) };
+  return {
+    aot: values.aot,
+    target: target as Target,
+    outfile: path.resolve(outfile),
+  };
 }
 
-const { target, outfile } = readArgs();
+const { aot, target, outfile } = readArgs();
+
+// Elysia imports app.ts to capture handlers. Use an isolated process with the
+// complete route set. Only the running server decides which routes to register.
+if (aot && process.env.ELYSIA_CAPTURE_CHILD !== '1') {
+  const scratch = await mkdtemp(path.join(os.tmpdir(), 'api-handlers-'));
+  let exitCode;
+  try {
+    const child = Bun.spawnSync(
+      [
+        process.execPath,
+        '--no-env-file',
+        import.meta.path,
+        ...process.argv.slice(2),
+      ],
+      {
+        env: { ...buildEnv(scratch, 'development'), ELYSIA_CAPTURE_CHILD: '1' },
+        stdin: 'ignore',
+        stdout: 'inherit',
+        stderr: 'inherit',
+      }
+    );
+    exitCode = child.exitCode;
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+  process.exit(exitCode ?? 1);
+}
 
 const applied = new Set<string>();
 
@@ -169,9 +210,11 @@ const shared = {
   naming: { entry: '[name].[ext]' },
   target: 'bun',
   format: 'esm',
-  plugins: [compileCompat],
-  // Bun otherwise inlines the BUILD's `NODE_ENV`, "development" when unset:
-  // every production guard would be compiled out whatever the container sets.
+  plugins: aot
+    ? [compileCompat, compileRoutes(path.join(BACK_END, 'app.ts'))]
+    : [compileCompat],
+  // Keep the runtime read even in a production build:
+  // server.ts rejects an invalid or missing value before loading the app.
   define: { 'process.env.NODE_ENV': 'process.env.NODE_ENV' },
 } satisfies Partial<Bun.BuildConfig>;
 
@@ -194,9 +237,18 @@ const buildPaths = [
   rootWithSeparator.replaceAll('\\', '/'),
 ];
 const leaks: string[] = [];
+const markers = aot
+  ? [
+      process.env.PUBLIC_URL,
+      process.env.BETTER_AUTH_SECRET,
+      process.env.SQLITE_DIR,
+    ]
+  : [];
 for (const output of inspection.outputs) {
   if (output.kind !== 'entry-point') continue;
   const code = await output.text();
+  if (markers.some((marker) => marker && code.includes(marker)))
+    leaks.push(path.basename(output.path) + ' embeds capture configuration');
   if (buildPaths.some((buildPath) => code.includes(buildPath)))
     leaks.push(`${path.basename(output.path)} names a build-machine path`);
   if (/createRequire\d*\(import\.meta\.url\)/.test(code))
@@ -216,12 +268,20 @@ const executable = await Bun.build({
     // `thrownAt` logs the throwing function's name.
     keepNames: true,
   },
-  bytecode: true,
+  bytecode: !aot,
   // Embedded in the executable, so logged stack frames name source lines.
   sourcemap: 'linked',
   // Configuration comes from the environment alone, never from a `.env` or
   // `bunfig.toml` that happens to sit in the working directory.
-  compile: { target, outfile, autoloadBunfig: false, autoloadDotenv: false },
+  compile: {
+    target,
+    outfile,
+    aot,
+    disallowCodeGenerationFromStrings: aot ? 'strict' : false,
+    trim: !aot,
+    autoloadBunfig: false,
+    autoloadDotenv: false,
+  },
 });
 report(executable, 'compile');
 console.log(

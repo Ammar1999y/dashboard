@@ -155,12 +155,3 @@
 .selecting * {
   user-select: none !important;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .flash,
-  .sprung,
-  .pop,
-  .indeterminate {
-    animation: none;
-  }
-}

@@ -56,12 +56,139 @@ Tests and app startup do not run type checking automatically. Run
 Current commands and deployment instructions use `bun check`. Historical
 review results retain the TypeScript commands that actually produced them.
 
+## Bun 1.5.0 adoption
+
+The [Bun 1.5 release](https://bun.com/blog/bun-v1.5) covers the whole 1.4
+series too. The earlier sections below record decisions at those releases.
+
+### Executables
+
+The API image builds the server and SVG worker together with
+[`bun compile`](https://bun.com/docs/compiler) via `Bun.build` and
+`compile.aot`. To reproduce the native build from `apps/back-end` on Windows
+x64, run the following command.
+
+```sh
+bun --no-env-file scripts/build-binary.ts --aot --target=bun-windows-x64 --outfile=dist/api.exe
+```
+
+Use the host target for AOT. Omit `--aot` for the trimmed bytecode build
+or to cross-compile. The Docker build argument `API_COMPILER=bytecode`
+selects that fallback. Both builds keep the addon, worker, dependency
+patch checks, source maps and runtime environment checks.
+
+The AOT server and the shared probe both block code generation from strings
+in strict mode. With Bun AOT alone, Elysia tried to compile `OPTIONS /` at
+startup and the listener never opened. The Elysia build plugin now generates
+the route handlers before Bun compiles the executable, with the runtime
+handler compiler stripped. The bytecode fallback still uses runtime compilation.
+
+Route capture imports `app.ts` in a separate process with disposable settings,
+all optional channels and the development routes enabled. Production-only
+capture missed the development sign-up handler. Registration, CORS and
+security headers still use the deployment environment. The production smoke
+test checks the runtime origin and requires both `POST /api/dev/sign-up`
+and `GET /openapi` to return 404.
+
+The readiness probe shares the image's pinned runtime. After the first
+upgrade set the Coolify **health check** command (type CMD) to
+`bun --aot-program-file /app/bin/healthcheck.aot`. Leave the start command empty.
+See [deployment and rollback](apps/back-end/reports/coolify-deployment.md).
+
+Initial comparison before Elysia precompilation on Windows x64, Bun 1.5.0,
+six alternating runs per
+executable. Time to first anonymous response from `/api/health/storage`,
+peak working set sampled 400 ms later, then 80 warm-up requests and
+1,500 requests at concurrency six. Values are medians, with the upper
+middle observation for six samples. The route returns 401 without a database
+query. These figures do not predict authenticated throughput or Linux latency.
+
+| API build        | File (MB) | First response (ms) | Working set (MB) | Requests/s |
+| ---------------- | --------: | ------------------: | ---------------: | ---------: |
+| Bytecode         |     206.3 |                 437 |            127.7 |     15,637 |
+| Trimmed bytecode |     137.8 |                 366 |            127.8 |     19,064 |
+| AOT              |     130.7 |                 200 |             68.3 |     18,634 |
+
+A second paired run compared Bun AOT alone with the strict build including
+precompiled handlers (131.1 MB). With the same sampling procedure, first
+response went from 115 to 101 ms and working set from 68.0 to 65.5 MB.
+Anonymous readiness throughput went from 31,836 to 38,270 requests/s.
+An unauthenticated upload POST returning 401 went from 14,939 to 17,401
+requests/s. Compare within each run only. Machine load differed between
+runs and neither route measures a successful upload or a database query.
+
+For the probe, 20 timed calls per variant against a local responder took
+54.6 ms from source, 33.0 ms bundled, 23.9 ms with a shared runtime and
+19.1 ms as a trimmed executable (medians). The shared program adds 2.3 MB
+to the image versus 71.5 MB for the standalone executable.
+
+### Tooling and application changes
+
+- `bun check` reuses incremental results in all three workspaces. Use
+  `bun check --force` when the cache is untrusted. Git and Docker ignore
+  `*.tsbuildinfo`.
+- `bun run lint:assertions` runs Bun's `bun:test/valid-expect` rule across
+  both apps. The existing ESLint checks still enforce security, module
+  boundaries and framework rules. The unit runner checks its flag list
+  against Bun and refuses outside file lists. The frontend tests set
+  `NODE_ENV=test` so mocks throw on a contract violation. They use
+  `--react-compiler`, which caught a table test calling a component outside
+  React. It now checks the rendered cell. Next still builds with its own compiler.
+- Binding tests use one eager `import.meta.glob` for registration and
+  source checks. The audit and executable tests collect process results
+  with `Promise.allKeyed`. Small OpenAPI changes include a bounded
+  `Bun.diff` patch alongside the contract summary.
+- Editor CSS uses the minimum versions from the CSS browserslist. Search
+  retains the PostgreSQL 18 length of four newly normalized kana ligatures.
+  Relative imports in the Tailwind configuration and its theme dependency
+  removed Turbopack resolution warnings with identical hashes for all eight
+  production stylesheets in the comparison build.
+- Concurrent SQLite opens retry a busy WAL switch within the existing lock
+  timeout. A held lock still fails the open before migrations run.
+- Both the boot smoke test and the readiness check use `proxy: false`.
+  With an HTTP proxy configured, even a request to 127.0.0.1 used the proxy
+  in the local test. After the change both the source and compiled probes
+  reached the local server directly. CI sets an unreachable proxy for the
+  container probe so a regression fails the check.
+- The runtime supplies the changes to SQL, SQLite, HTTP, compression, ICU,
+  allocation, idle CPU, bundling and installs. Existing code already uses
+  `Bun.FetchSession`, SQL arrays, `bun fmt`, isolated tests and a hoisted
+  frozen install. Keep the existing TLS edge, Next.js standalone server,
+  Drizzle mappings and R2 client. There is no direct TLS listener, public
+  library build, Vitest migration, Redis service, ZIP workflow or WASM
+  loader needing the new APIs. The normal test tiers retain their preloads,
+  coverage and mocks. AOT is exercised by running the actual API executable.
+
+### Other trials and limits
+
+- The compiled Next standalone server started, but Next reported a failed
+  Date hook and the build reported an unresolved `react-dom/server` import.
+  Keep the existing Next standalone entry point.
+- ESLint still runs all existing checks. Bun's linter matched seven seeded
+  diagnostics on three backend files. On identical file sets, the two tools
+  agreed at the root and in shared, but Bun reported 38 additional diagnostics
+  in the API and 20 in the frontend. A test plugin on `db/index.ts` received
+  TypeScript's program and `getTypeAtLocation` under ESLint. Both were
+  missing under Bun even with `--type-aware`. Unicorn falls back to syntax
+  checks in that case, including on the database client's `.then()` calls.
+- A warm-cache offline install and a normal frozen install of the API and
+  shared workspace each took about 40 seconds on Windows. `bun pm fetch`
+  rejected workspace filters. Keep the existing filtered Docker layers.
+- Cancelling a local PostgreSQL sleep query worked and the connection
+  remained usable. Readiness shares in-flight queries across callers, so
+  a single caller timing out must not cancel the query for everyone.
+  Keep the existing database timeouts and pool watchdog.
+- The image encoder writes WebP, so the JPEG byte limit cannot replace its
+  quality floor and resizing loop. Browser uploads still require validation
+  before storage. No server download currently buffers a response just to
+  save it to disk.
+
 ## Bun 1.4.5 adoption
 
 The [release notes](https://bun.com/blog/bun-v1.4.5) describe a security
 release: HTTP/1.1, HTTP/3, TLS, DNS and Zstandard fixes, plus SQLite 3.54. The
-workspace runtime pins, `@types/bun` and both Dockerfiles use this release; CI
-reads the root pin automatically.
+workspace runtime pins, `@types/bun` and both Dockerfiles moved together.
+CI reads the root pin automatically.
 
 | Change                                | Project decision                                                                                                                     |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     // No ambient types: `globals.d.ts` declares the whole Node surface allowed.
+    "incremental": true,
     "types": []
   },
   "include": ["src/**/*.ts", "globals.d.ts"]

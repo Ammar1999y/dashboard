@@ -8,3 +8,9 @@ https://www.fancycomponents.dev/docs/components/filter/gooey-svg-filter
 https://tween-ui.vercel.app/component/svg-draw
 
 https://beui.dev/components/motion/wheel-picker
+
+https://dissolve.rselmi.com/
+
+https://modulify.ai/templates
+
+https://supply.madebyoversight.com/

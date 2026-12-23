@@ -176,8 +176,8 @@ describe('actionsColumnWidth', () => {
   test('is read from the classes of the button, the group and the cell', () => {
     const icon = stepOf(buttonVariants({ size: 'icon' }), 'size');
     const gap = stepOf(ACTIONS_GROUP_CLASS, 'gap');
-    const cell = TableCell({}) as { props: { className: string } };
-    const padding = stepOf(cell.props.className, 'px');
+    const cell = renderToStaticMarkup(createElement(TableCell));
+    const padding = stepOf(cell.match(/class="([^"]*)"/)?.[1] ?? '', 'px');
     expect(actionsColumnWidth(3)).toBe((3 * icon + 2 * gap + 2 * padding) * 4);
   });
 

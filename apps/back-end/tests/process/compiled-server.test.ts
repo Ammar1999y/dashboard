@@ -20,6 +20,7 @@ import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { users } from '@/db/schema';
+import { processOutput } from '@/scripts/process-output';
 
 import { resetTables } from '../helpers/database';
 import {
@@ -100,26 +101,24 @@ async function build(outfile: string): Promise<void> {
   const child = Bun.spawn(
     [
       process.execPath,
+      '--no-env-file',
       'scripts/build-binary.ts',
       `--target=${target}`,
       `--outfile=${outfile}`,
+      '--aot',
     ],
     {
       cwd: BACK_END,
-      // The build runs as development and the server below too, so a build that
-      // froze `NODE_ENV` in would still pass here; the CI `binary` job runs it
-      // as production for that.
-      env: { ...process.env, NODE_ENV: 'development' },
+      // Route capture imports app.ts. An invalid caller origin must never
+      // reach it. The server below gets the test deployment's real origin.
+      env: { ...process.env, PUBLIC_URL: 'invalid-build-origin' },
       stdout: 'pipe',
       stderr: 'pipe',
     }
   );
-  const [out, err, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  if (code !== 0) throw new Error(`build exited ${code}:\n${out}\n${err}`);
+  const { stdout, stderr, code } = await processOutput(child);
+  if (code !== 0)
+    throw new Error(`build exited ${code}:\n${stdout}\n${stderr}`);
 }
 
 async function waitForBoot(server: Subprocess): Promise<void> {

@@ -270,11 +270,10 @@ export const ColumnsView = memo(() => {
   useEffect(() => {
     const last = strip.current?.lastElementChild;
     if (!last) return;
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     last.scrollIntoView({
       inline: 'nearest',
       block: 'nearest',
-      behavior: reduced ? 'auto' : 'smooth',
+      behavior: 'smooth',
     });
   }, [count]);
 

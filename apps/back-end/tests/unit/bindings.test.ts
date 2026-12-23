@@ -3,10 +3,9 @@
  * security assertions the legacy route table's tests made, carried over.
  * The type-level half is in `contract-types.test.ts`.
  */
-import { Glob } from 'bun';
 import { describe, expect, test } from 'bun:test';
-import path from 'node:path';
 
+import { MAX_ROUTE_TIMEOUT_SECONDS } from '@/app';
 import { BINDINGS } from '@/modules';
 import * as z from 'zod';
 
@@ -71,11 +70,7 @@ const CAPTCHA_ROUTES: ReadonlySet<string> = new Set([
 
 // Every module, not only those `BINDINGS` imports, and before any test
 // below binds a synthetic entry of its own.
-const ROOT = path.join(import.meta.dir, '..', '..');
-const MODULES = new Glob('modules/**/*.ts').scanSync(ROOT);
-for (const file of MODULES)
-  // eslint-disable-next-line no-unsanitized/method -- a module the glob above found in this repository
-  await import(path.join(ROOT, file));
+const modules = import.meta.glob('../../modules/**/*.ts', { eager: true });
 const CREATED = createdBindings();
 
 const cases = BINDINGS.map((binding) => [binding.key, binding] as const);
@@ -212,13 +207,11 @@ describe.each(cases)('%s', (key, binding) => {
 test('captcha is the gate’s alone: no binding module verifies one itself', async () => {
   // A Turnstile token is single-use, so a second verification in a handler
   // would refuse every request the gate admitted.
-  const files = Iterator.from(
-    new Glob('modules/**/*.ts').scanSync(path.join(import.meta.dir, '..', '..'))
-  ).toArray();
+  const files = Object.keys(modules);
   expect(files.length).toBeGreaterThan(2);
   for (const file of files)
     expect(
-      await Bun.file(path.join(import.meta.dir, '..', '..', file)).text(),
+      await Bun.file(new URL(file, import.meta.url)).text(),
       file
     ).not.toContain('verifyTurnstileRequest');
   expect(BINDINGS.some(({ entry }) => entry.policy.captcha)).toBe(true);
@@ -397,7 +390,7 @@ test('the data-table query schema accepts exactly the keys its parser reads', ()
   expect(z.toJSONSchema(dataTableQuerySchema).additionalProperties).toBe(false);
 });
 
-test('the media routes that call R2 in the request keep their idle timeout, and the shutdown drain covers it', async () => {
+test('the media routes that call R2 in the request keep their idle timeout, and the shutdown drain covers it', () => {
   const timed = BINDINGS.filter(
     ({ options }) => options.timeoutSeconds !== undefined
   ).map(({ key, options }) => `${key} ${options.timeoutSeconds}`);
@@ -412,6 +405,5 @@ test('the media routes that call R2 in the request keep their idle timeout, and 
       'POST /api/upload/file 120',
     ].toSorted(compareCodeUnits)
   );
-  const { MAX_ROUTE_TIMEOUT_SECONDS } = await import('@/app');
   expect(MAX_ROUTE_TIMEOUT_SECONDS).toBeGreaterThanOrEqual(120);
 });

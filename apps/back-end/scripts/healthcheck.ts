@@ -35,6 +35,8 @@ try {
   const response = await fetch(
     `http://127.0.0.1:${port.port}${getStorageHealth.path}`,
     {
+      // Keep the maintenance token on loopback even when a proxy is configured.
+      proxy: false,
       headers: { [MAINTENANCE_TOKEN_HEADER]: token },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     }

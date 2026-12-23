@@ -16,15 +16,13 @@
  * every optional surface on, so no operation is missing from the contract.
  * Object keys are sorted, so a reordering upstream is not drift.
  */
-import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { OTP_CHANNELS, TWO_FACTOR_METHODS } from '@app/shared/validation/enums';
-import { OAUTH_PROVIDERS } from '@app/shared/validation/oauth';
-
 import { compareCodeUnits } from '@/utils/text';
+
+import { buildEnv } from './build-env';
 
 /** Set only in the child, to the file it writes the raw document to. */
 const CHILD_OUTFILE = 'OPENAPI_SNAPSHOT_OUTFILE';
@@ -40,55 +38,6 @@ if (childOutfile) {
 
 const WORKSPACE_ROOT = path.resolve(import.meta.dirname, '..');
 const SNAPSHOT = path.join(WORKSPACE_ROOT, 'openapi.snapshot.json');
-
-const secret = () => randomBytes(32).toString('base64url');
-const keyring = () =>
-  JSON.stringify({ snapshot: { generation: 1, secret: secret() } });
-const every = (values: readonly string[]) => values.join(',');
-
-/**
- * Production's required set plus every provider credential the enabled
- * channels demand; a variable production starts requiring fails the child
- * by name. Throwaway values: none reaches the document.
- */
-function snapshotEnv(sqliteDir: string): Record<string, string> {
-  return {
-    PATH: process.env.PATH ?? '',
-    ...(process.env.SystemRoot && { SystemRoot: process.env.SystemRoot }),
-    ...(process.env.TEMP && { TEMP: process.env.TEMP }),
-    ...(process.env.TMP && { TMP: process.env.TMP }),
-    NODE_ENV: 'production',
-    PUBLIC_URL: 'https://app.example.invalid',
-    DATABASE_URL: 'postgres://unused:unused@127.0.0.1:1/unused',
-    SQLITE_DIR: sqliteDir,
-    BETTER_AUTH_SECRET: secret(),
-    PASSWORD_PEPPER_ACTIVE_ID: 'snapshot',
-    PASSWORD_PEPPER_KEYRING: keyring(),
-    OTP_HMAC_ACTIVE_ID: 'snapshot',
-    OTP_HMAC_KEYRING: keyring(),
-    TURNSTILE_SECRET_KEY: secret(),
-    SQLITE_MAINTENANCE_TOKEN: secret(),
-    NEXT_PUBLIC_ENABLED_OTP_CHANNELS: every(OTP_CHANNELS),
-    NEXT_PUBLIC_ENABLED_2FA_METHODS: every(TWO_FACTOR_METHODS),
-    NEXT_PUBLIC_ENABLED_2FA_OTP_CHANNELS: every(OTP_CHANNELS),
-    ENABLED_OAUTH_PROVIDERS: every(OAUTH_PROVIDERS),
-    GOOGLE_CLIENT_ID: 'snapshot.apps.googleusercontent.com',
-    GOOGLE_CLIENT_SECRET: secret(),
-    SMTP_USER: 'snapshot@example.invalid',
-    SMTP_PASS: secret(),
-    DEEWAN_SMS_TOKEN: secret(),
-    DEEWAN_SENDER_NAME: 'snapshot',
-    WHATSAPP_API_KEY: secret(),
-    R2_ACCOUNT_ID: 'snapshot',
-    R2_ACCESS_KEY_ID: secret(),
-    R2_SECRET_ACCESS_KEY: secret(),
-    R2_PUBLIC_BUCKET: 'snapshot-public',
-    R2_PRIVATE_BUCKET: 'snapshot-private',
-    R2_PUBLIC_URL: 'https://media.example.invalid',
-    CLOUDFLARE_ZONE_ID: 'snapshot',
-    CLOUDFLARE_CACHE_PURGE_TOKEN: secret(),
-  };
-}
 
 function sortedKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortedKeys);
@@ -112,7 +61,7 @@ async function generate(): Promise<unknown> {
       ],
       {
         cwd: WORKSPACE_ROOT,
-        env: { ...snapshotEnv(scratch), [CHILD_OUTFILE]: outfile },
+        env: { ...buildEnv(scratch, 'production'), [CHILD_OUTFILE]: outfile },
         stdin: 'ignore',
         stdout: 'pipe',
         stderr: 'pipe',
@@ -213,6 +162,15 @@ const summary =
     : changed.length > 0
       ? `The served OpenAPI document differs from ${name}:\n${changed.map((key) => `  ${key}`).join('\n')}`
       : `${name} differs from the served document in its bytes only: formatting, or not valid JSON.`;
+const patch =
+  committed === null
+    ? undefined
+    : Bun.diff.createPatch(committed, text, {
+        oldFileName: name,
+        context: 1,
+        maxEditLength: 80,
+      });
+if (patch) console.error(patch.slice(0, 4096));
 console.error(
   `${summary}\n\nRun \`bun run openapi:snapshot\` inside apps/back-end, ` +
     'review the diff as a contract change, and commit it.'

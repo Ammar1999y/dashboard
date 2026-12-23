@@ -351,28 +351,6 @@
   }
 }
 
-/* The same mark, held still for the same time instead of fading. */
-@keyframes perm-hold {
-  0% {
-    background-color: hsl(var(--primary) / 0.3);
-    box-shadow: 0 0 0 2px hsl(var(--primary));
-  }
-  100% {
-    background-color: transparent;
-    box-shadow: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pulse {
-    animation: perm-hold 1.3s steps(1, end) forwards;
-  }
-
-  .chip:active {
-    transform: none;
-  }
-}
-
 .cell[data-relation='prerequisite'],
 .cell[data-relation='dependent'] {
   background-color: hsl(var(--primary) / 0.1);

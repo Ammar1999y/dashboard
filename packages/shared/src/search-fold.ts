@@ -57,12 +57,19 @@ const MARKS =
 /** Every white-space character NFKC leaves as itself; the rest become U+0020. */
 const WHITESPACE = /[\t-\r \u{85}\u{1680}\u{2028}\u{2029}]+/gu;
 
+// PostgreSQL leaves these kana ligatures intact. Expanding one to two
+// characters would overstate the indexed length at the search minimum.
+function compatibilityForm(text: string): string {
+  if (!/[𛄣𛄤𛄥𛄦]/u.test(text)) return text.normalize('NFKC');
+  return text.replaceAll(/[^𛄣𛄤𛄥𛄦]+/gu, (part) => part.normalize('NFKC'));
+}
+
 export function searchFold(text: string): string {
   // Between the two normalizations: NFKC turns presentation forms such as «ﺃ»
   // into the letters the map holds, and NFD would split «ۀ» into «ە» and a
   // hamza.
   let folded = '';
-  for (const character of text.normalize('NFKC'))
+  for (const character of compatibilityForm(text))
     folded += FOLDED.get(character) ?? character;
   return folded
     .normalize('NFD')

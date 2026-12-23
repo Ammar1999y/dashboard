@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { SqliteConnection } from './driver';
 
-import { openConnection } from './driver';
+import { isSqliteBusy, openConnection } from './driver';
 
 /** Each migration runs once, in order, under the migration lock. */
 export type Migration = (db: SqliteConnection) => void;
@@ -27,8 +27,6 @@ export interface OpenOptions {
  * a setting without a measurement on the Linux target showing a gain.
  */
 const BASE_PRAGMAS = [
-  // Without WAL every read blocks on every write and the whole API serialises.
-  'journal_mode = WAL',
   // Bounds the size the WAL is TRUNCATED TO after a checkpoint, not its growth:
   // while a long-lived read snapshot blocks checkpointing the WAL grows without
   // limit whatever this says. Peak WAL is an operational concern (disk
@@ -70,9 +68,22 @@ export const SYNCHRONOUS_VALUE: Record<Durability, number> = {
 };
 
 function applyPragmas(db: SqliteConnection, durability: Durability) {
-  // First: `journal_mode = WAL` takes a lock, and it is the statement most
-  // likely to contend on a cold start.
-  db.pragma(`busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  // Two cold opens can both hold a read lock. SQLite refuses the upgrade
+  // immediately, even with a busy timeout. Retry only the WAL transition
+  // within the same budget, before starting any migration.
+  withoutBusyWait(db, () => {
+    const deadline = performance.now() + BUSY_TIMEOUT_MS;
+    for (;;) {
+      try {
+        db.pragma('journal_mode = WAL');
+        return;
+      } catch (error) {
+        const remaining = deadline - performance.now();
+        if (!isSqliteBusy(error) || remaining < 5) throw error;
+        Bun.sleepSync(5);
+      }
+    }
+  });
   for (const pragma of BASE_PRAGMAS) db.pragma(pragma);
   db.pragma(
     `synchronous = ${durability === 'process-crash-safe' ? 'NORMAL' : 'OFF'}`

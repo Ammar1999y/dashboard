@@ -6,7 +6,7 @@
     "apps/*",
     "packages/*"
   ],
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "engines": {
     "npm": "use bun (run: node scripts/require-bun.mjs)",
     "yarn": "use bun (run: node scripts/require-bun.mjs)",
@@ -19,7 +19,8 @@
     "dev:web": "bun run --filter @app/front-end dev",
     "typecheck": "bun run --filter '*' typecheck",
     "lint": "bun run lint:root && bun run --filter '*' lint",
-    "lint:root": "eslint scripts *.mjs --max-warnings 0",
+    "lint:root": "eslint scripts *.mjs --max-warnings 0 && bun run lint:assertions",
+    "lint:assertions": "bun lint --no-script --no-inline-config --config scripts/test-assertions.config.mjs \"apps/**/*.test.{ts,tsx,mjs}\"",
     "format": "bun run format:root && bun run --filter '*' format",
     "format:root": "bun fmt --no-script \"scripts/**/*.mjs\" \"*.{js,mjs,json,yml}\" README.md \".github/**/*.yml\" \"patches/**/*.md\"",
     "format:check": "bun run format:check:root && bun run --filter '*' format:check",

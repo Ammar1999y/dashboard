@@ -33,7 +33,12 @@ import {
 } from '../components/editor/export/config';
 import baseConfig from '../tailwind.config';
 import { processCss, ROOT } from './css-pipeline';
-import { findUnsupported, formatFindings, QUERY } from './css-support';
+import {
+  CSS_TARGETS,
+  findUnsupported,
+  formatFindings,
+  QUERY,
+} from './css-support';
 
 const require = createRequire(import.meta.url);
 const PUBLIC = join(ROOT, 'public');
@@ -48,7 +53,11 @@ async function minify(css: string) {
   try {
     const entry = join(dir, 'input.css');
     writeFileSync(entry, css);
-    const result = await Bun.build({ entrypoints: [entry], minify: true });
+    const result = await Bun.build({
+      entrypoints: [entry],
+      cssTarget: CSS_TARGETS,
+      minify: true,
+    });
     const [output] = result.outputs;
     if (!result.success || !output) {
       throw new AggregateError(result.logs, '[editor-css] minify failed');

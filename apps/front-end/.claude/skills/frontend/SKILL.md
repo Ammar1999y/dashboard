@@ -75,7 +75,7 @@ The concrete folders — which root directories exist and what each may import �
 
 ## State (Zustand)
 
-Prefer Zustand over React Context for any non-trivial shared state. Context re-renders every consumer on every change; Zustand subscribes per-slice.
+Prefer Zustand over React Context for any non-trivial shared client state. What the server knows is not client state: see below. Context re-renders every consumer on every change; Zustand subscribes per-slice.
 
 ### Atomic selectors
 
@@ -188,6 +188,22 @@ props. A module-level Zustand store initializes with defaults on the server
 (and is shared across requests), and state populated on the client arrives
 only after hydration — either way the content is missing from the initial
 HTML. Zustand is for client/UI state; crawlable content comes from the server.
+
+On the server and while hydrating, a Zustand hook returns the store's _initial_
+state (`getInitialState`), whatever `setState` or `persist` did since. A
+statically exported page is rendered the same way, at build time. So:
+
+- **Known to the server** (page data, a locale in the URL): props, or a React
+  context whose provider gets its value from `pageProps` or the router when it is
+  needed deep in the tree.
+- **Known only to the browser** (storage, media queries, UI state): Zustand. The
+  initial state is what the server would render; the browser's value goes in with
+  `setState` afterwards. Read inside `create`, it can break hydration.
+- **A store that must start from server data**: `createStore` in the component's
+  `useState`, passed down through a context. One per render, so requests share
+  nothing.
+- **Never `setState` on a module-level store while rendering on the server**: every
+  request reads the same store, so one visitor's data reaches another.
 
 ---
 

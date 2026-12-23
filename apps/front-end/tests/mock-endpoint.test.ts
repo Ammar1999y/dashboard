@@ -36,10 +36,9 @@ describe('mock()', () => {
       message: 'تم',
       data: { updatedAt: NOW },
     });
-    expect(
+    await expect(
       run(detail, new Request(api(`/api/dash/users/${ID}`)))
     ).rejects.toThrow('GET /api/dash/users/:id answered outside its contract');
-    await Bun.sleep(0);
     expect(seen).toBe(ID);
   });
 

@@ -2506,7 +2506,7 @@ describe('the byte-check fixtures are real images', () => {
     // The stated reason the branch exists: `Bun.Image` cannot decode animated
     // WebP, so without the refusal this input reaches `optimizeImage` and
     // becomes a 500 four layers down.
-    expect(new Bun.Image(animatedWebp).webp().bytes()).rejects.toThrow();
+    await expect(new Bun.Image(animatedWebp).webp().bytes()).rejects.toThrow();
     expect(await new Bun.Image(stillWebp).webp().bytes()).toBeInstanceOf(
       Uint8Array
     );
@@ -2790,7 +2790,7 @@ describe('a declared type carrying parameters', () => {
     // The gap: the allowlist lookup normalizes, so a byte-level check keyed on
     // the raw string finds no animation check for a parameterised type and
     // admits an animated WebP as a still.
-    expect(
+    await expect(
       admitUpload(
         part(animatedWebp, 'image/webp; charset=utf-8', 'anim.webp'),
         IMAGE_TARGET
@@ -3076,7 +3076,7 @@ describe('the upload budget is charged in megapixels', () => {
 
     expect(await measureEncodeCost(full)).toBe(2);
     expect(await measureEncodeCost(headerOnly)).toBe(2);
-    expect(new Bun.Image(headerOnly).webp().bytes()).rejects.toThrow();
+    await expect(new Bun.Image(headerOnly).webp().bytes()).rejects.toThrow();
   }, 30_000);
 
   test('a pixel bomb is refused here rather than inside the encoder', async () => {
@@ -3086,7 +3086,7 @@ describe('the upload budget is charged in megapixels', () => {
     const edge = Math.ceil(Math.sqrt(MAX_IMAGE_PIXELS)) + 1;
     const bomb = buildPng(edge, edge, true);
 
-    expect(measureEncodeCost(bomb)).rejects.toMatchObject({
+    await expect(measureEncodeCost(bomb)).rejects.toMatchObject({
       status: HTTP_STATUS.UNPROCESSABLE,
       message: uploadMsg.tooManyPixels(
         Math.floor(MAX_IMAGE_PIXELS / 1_000_000)
@@ -4013,7 +4013,7 @@ describe('the ICC profile bound', () => {
     const png = withPngChunks(buildPng(32, 32, true), iccpChunk(bomb));
 
     expect(png.length).toBeLessThan(200 * 1024);
-    expect(optimizeImage(png)).rejects.toMatchObject(refusal);
+    await expect(optimizeImage(png)).rejects.toMatchObject(refusal);
   }, 30_000);
 
   test('an undeflatable PNG profile is refused rather than handed to the decoder', async () => {
@@ -4029,7 +4029,7 @@ describe('the ICC profile bound', () => {
       )
     );
 
-    expect(optimizeImage(png)).rejects.toMatchObject(refusal);
+    await expect(optimizeImage(png)).rejects.toMatchObject(refusal);
   }, 30_000);
 
   test('a WebP ICCP over the bound is refused', async () => {
@@ -4037,7 +4037,7 @@ describe('the ICC profile bound', () => {
     // PNG branch's inflate bound would never fire here.
     const webp = buildWebpWithIcc(overBound);
     expect(iccProfileChunk(webp)).toMatchObject({ deflated: false });
-    expect(optimizeImage(webp)).rejects.toMatchObject(refusal);
+    await expect(optimizeImage(webp)).rejects.toMatchObject(refusal);
   }, 30_000);
 
   test('the bound is checked before the image is decoded at all', async () => {
@@ -4050,7 +4050,7 @@ describe('the ICC profile bound', () => {
       iccpChunk(Buffer.alloc(MAX_ICC_PROFILE_BYTES + 1, 0x5a))
     );
 
-    expect(optimizeImage(png)).rejects.toMatchObject(refusal);
+    await expect(optimizeImage(png)).rejects.toMatchObject(refusal);
   }, 30_000);
 
   test('a profile under the bound survives into the stored WebP, and nothing else does', async () => {

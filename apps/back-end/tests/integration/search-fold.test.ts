@@ -84,6 +84,7 @@ async function mismatches(inputs: readonly string[]): Promise<Mismatch[]> {
 /** Text a user types or pastes: every class the fold handles, and its neighbours. */
 const CORPUS = [
   'أحمد علي',
+  'ﺃ𛄣𛄤𛄥𛄦Ａ',
   'إبراهيم',
   'آمنة',
   'ٱلله',

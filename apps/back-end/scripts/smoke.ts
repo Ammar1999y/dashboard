@@ -1,7 +1,7 @@
 /**
  * Boot smoke test.
  *
- * A Bun server has no build artefact, so nothing else evaluates the module
+ * Building an executable does not run the application module
  * graph before deploy: `lib/env.server.ts` throws at load on missing
  * configuration, `lib/auth/index.ts` constructs Better Auth at load, and the
  * SQLite stores open on first use. Without this, the first production request
@@ -24,6 +24,7 @@ import { MAINTENANCE_TOKEN_HEADER } from '@app/shared/validation/health';
 
 // Not `@/lib/audit`: that one loads `db/schema` and the OTP config into this
 // parent process for one constant.
+import { PUBLIC_ORIGIN } from '@/lib/env';
 import { TRUSTED_IP_HEADERS } from '@/lib/http/client-ip';
 import { SECURITY_HEADERS } from '@/lib/http/security-headers';
 
@@ -69,6 +70,7 @@ const MAINTENANCE_TOKEN =
 const probe = (path: string, init: RequestInit = {}): Promise<Response> =>
   fetch(`${BASE}${path}`, {
     ...init,
+    proxy: false,
     headers: { ...EDGE_HEADERS, ...init.headers },
   });
 
@@ -161,7 +163,9 @@ async function runChecks(health: Response): Promise<Check[]> {
     method: 'POST',
   });
   // Readiness WITHOUT the token: a caller outside the container gets nothing.
-  const anonymousHealth = await probe('/api/health/storage');
+  const anonymousHealth = await probe('/api/health/storage', {
+    headers: { origin: PUBLIC_ORIGIN },
+  });
   // A gate a browser reaches WITHOUT a preflight (multipart is a CORS-simple
   // content type). A real form is sent so that a 400, meaning the
   // body was parsed before authentication, is told apart from the 401.
@@ -179,6 +183,23 @@ async function runChecks(health: Response): Promise<Check[]> {
   const contract = await probe('/openapi.json');
   const contractText = await contract.text();
 
+  const deploymentChecks: Check[] = [];
+  if (process.env.NODE_ENV === 'production') {
+    // The AOT manifest also knows the development handlers. Their presence
+    // must never register those routes in a production process.
+    for (const [method, path] of [
+      ['POST', '/api/dev/sign-up'],
+      ['GET', '/openapi'],
+    ] as const) {
+      const response = await probe(path, { method });
+      deploymentChecks.push({
+        name: method + ' ' + path + ' is absent in production',
+        ok: response.status === 404,
+        detail: 'HTTP ' + response.status,
+      });
+    }
+  }
+
   const wrongHeaders = Object.entries(SECURITY_HEADERS)
     .filter(([name, expected]) => health.headers.get(name) !== expected)
     .map(
@@ -187,6 +208,14 @@ async function runChecks(health: Response): Promise<Check[]> {
     );
 
   return [
+    ...deploymentChecks,
+    {
+      name: 'CORS uses the running server origin',
+      ok:
+        anonymousHealth.headers.get('access-control-allow-origin') ===
+        PUBLIC_ORIGIN,
+      detail: 'checked the anonymous readiness response',
+    },
     {
       name: 'every storage readiness check passes',
       ok: storageChecks.length > 0 && failedStorage.length === 0,

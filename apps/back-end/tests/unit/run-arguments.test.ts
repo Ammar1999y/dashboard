@@ -14,6 +14,12 @@ import {
 } from '../helpers/run-arguments';
 
 describe('splitForwardedArguments', () => {
+  test('a file list cannot add tests from outside the tier', () => {
+    expect(
+      'refused' in splitForwardedArguments(['--files-from=other.txt'])
+    ).toBe(true);
+  });
+
   test('keeps flags apart from the file name', () => {
     expect(
       splitForwardedArguments([

@@ -20,6 +20,8 @@ Priorities, highest first: **correctness → contract compatibility → maintain
 
 The frontend skill's render rules are the default way to write components, not optimizations. Anything beyond them (rewrites, extra memo layers, new lazy boundaries, caching) needs a measurement, not a hunch.
 
+**Nothing reads the OS reduced-motion setting,** neither `prefers-reduced-motion` in CSS or `matchMedia` nor Motion's `useReducedMotion`: battery saver turns it on. A way to reduce motion is a setting of the app's own.
+
 ## Scope
 
 - **Map before a non-trivial change.** List every site, consumer and variant of the pattern and how they connect. Never judge from one file.
@@ -48,7 +50,9 @@ One implementation per concern. The codebase should read as though one person wr
 
 - **Verify behaviour end to end,** not just the function you edited. Trace the feature through the neighbouring layers.
 - **Chase every reference.** After changing a function, type, prop or export, check each caller for reliance on the old contract.
-- **Run the smallest check that proves it** when reasoning is not enough: a case under `bun test tests`, dont run or test the app for UI. Report the command and its result, whether temporary test code remains, and every check you could not run.
+- **Run the smallest check that proves it** when reasoning is not enough: a case under `bun test tests`. Don't run the app to check how UI looks. Report the command and its result, whether temporary test code remains, and every check you could not run.
+- **Open the production build** after a change to the CSP or headers, an inline script, `_app` or `_document`, or a runtime dependency: `bun run build` and `bun run start` in Chromium and WebKit. Look for console errors, failed requests and a page that did not hydrate. No other check sees a policy that blocks the app in one browser.
+- **Leave nothing running.** Before finishing, stop every server, browser and watcher you started, then list processes and ports to confirm: killing `bun` can leave the server it launched. Stop only what you started, and report anything else that looks forgotten.
 
 ## Before claiming a defect
 

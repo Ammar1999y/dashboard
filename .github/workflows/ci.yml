@@ -263,6 +263,13 @@ jobs:
           # Serving, not only listening: the readiness route refuses an
           # anonymous caller without touching PostgreSQL.
           test "$(docker exec api curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/health/storage)" = 401
+          # Only the authenticated probe reaches the deliberately unavailable database.
+          code=0
+          # Loopback requests carrying the token must ignore process proxy settings.
+          docker exec -e HTTP_PROXY=http://127.0.0.1:1 -e NO_PROXY= api \
+            bun --aot-program-file /app/bin/healthcheck.aot > "$RUNNER_TEMP/probe.log" 2>&1 || code=$?
+          test "$code" = 1
+          grep -Fx 'health check failed: readiness answered 503' "$RUNNER_TEMP/probe.log"
           docker stop --time 60 api
           docker logs api
           test "$(docker inspect -f '{{.State.ExitCode}}' api)" = 0
@@ -317,13 +324,16 @@ jobs:
         # that froze its own `NODE_ENV` in fails the posture checks.
         env:
           NODE_ENV: development
-        run: bun scripts/build-binary.ts --target=bun-linux-x64 --outfile="$RUNNER_TEMP/server"
+        run: bun --no-env-file scripts/build-binary.ts --aot --target=bun-linux-x64 --outfile="$RUNNER_TEMP/server"
       - name: Boot smoke test (executable, production posture)
         env:
           SMOKE_SERVER_BINARY: ${{ runner.temp }}/server
         run: bun run smoke
-      - name: The executable refuses an invalid NODE_ENV
+      - name: The executable refuses a missing or invalid NODE_ENV
         run: |
+          code=0
+          env -u NODE_ENV timeout --kill-after=5s 30s "$RUNNER_TEMP/server" > "$RUNNER_TEMP/unset.log" 2>&1 || code=$?
+          [ "$code" -eq 1 ] && grep -q '"msg":"startup rejected"' "$RUNNER_TEMP/unset.log" || exit 1
           code=0
           NODE_ENV=staging timeout --kill-after=5s 30s "$RUNNER_TEMP/server" > "$RUNNER_TEMP/staging.log" 2>&1 || code=$?
           cat "$RUNNER_TEMP/staging.log"

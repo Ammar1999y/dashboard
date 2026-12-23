@@ -9,7 +9,6 @@
  * framework's schema, which is the layer under test.
  */
 import { beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import type { createApp as CreateApp } from '@/app';
 import type { AnyBinding } from '@/lib/http/binding';
 
 import { InvalidCookie, ParseError } from 'elysia';
@@ -47,6 +46,8 @@ import { compareCodeUnits } from '@/utils/text';
 import { expectError } from '../helpers/expect-body';
 
 delete process.env.RESPONSE_CONTRACT_CHECK;
+// Load after choosing the contract mode, before Bun times each hook.
+const { createApp } = await import('@/app');
 
 const PUBLIC = {
   auth: 'public',
@@ -163,7 +164,7 @@ const bindings: AnyBinding[] = [
   }),
 ];
 
-const state: { app: ReturnType<typeof CreateApp> | null } = { app: null };
+const state: { app: ReturnType<typeof createApp> | null } = { app: null };
 const handle = (path: string, init: RequestInit = {}) => {
   if (!state.app) throw new Error('not built');
   return state.app.handle(
@@ -179,8 +180,7 @@ const post = (body: unknown, query = '') =>
     body: JSON.stringify(body),
   });
 
-beforeAll(async () => {
-  const { createApp } = await import('@/app');
+beforeAll(() => {
   state.app = createApp({ bindings, prefixes: [] });
 });
 
@@ -451,7 +451,6 @@ describe('the timing floor', () => {
   });
 
   test('holds a refusal raised after `startFloor` until the floor, and nothing before it', async () => {
-    const { createApp } = await import('@/app');
     const app = createApp({
       bindings: [
         bind(floored, {
@@ -506,9 +505,8 @@ describe('a multipart binding with a deferred limiter', () => {
     reads: 0,
   };
 
-  const build = async () => {
-    const { createApp } = await import('@/app');
-    return createApp({
+  const build = () =>
+    createApp({
       bindings: [
         bind(uploaded, {
           failure: 'فشل الرفع',
@@ -527,7 +525,6 @@ describe('a multipart binding with a deferred limiter', () => {
       ],
       prefixes: [],
     });
-  };
   const formRequest = (query: string) => {
     const form = new FormData();
     form.append('file', new File(['x'], 'x.txt', { type: 'text/plain' }));
@@ -550,7 +547,7 @@ describe('a multipart binding with a deferred limiter', () => {
   };
 
   test('reaches its handler unread, and the lazy reader parses it once', async () => {
-    const app = await build();
+    const app = build();
     const logged = spyOn(console, 'error').mockImplementation(() => {});
     await app.handle(formRequest('?field=x'));
     logged.mockRestore();
@@ -558,14 +555,14 @@ describe('a multipart binding with a deferred limiter', () => {
   });
 
   test('a refused query leaves the body unread', async () => {
-    const app = await build();
+    const app = build();
     const request = formRequest('?other=x');
     await expectError(await app.handle(request), 422);
     expect(request.bodyUsed).toBe(false);
   });
 
   test('a success whose handler never charged the limiter is a 500, never an unmetered answer', async () => {
-    const app = await build();
+    const app = build();
     const logged = spyOn(console, 'error').mockImplementation(() => {});
     const response = await app.handle(formRequest('?field=x'));
     logged.mockRestore();
@@ -584,9 +581,8 @@ describe('the statuses and codes a refusal carries, in development', () => {
     policy: { ...PUBLIC, reauth: true },
   });
   const thrown: { status: number; code?: string } = { status: 404 };
-  const build = async () => {
-    const { createApp } = await import('@/app');
-    return createApp({
+  const build = () =>
+    createApp({
       bindings: [
         bind(coded, {
           failure: MSG_INTERNAL_ERROR,
@@ -599,12 +595,11 @@ describe('the statuses and codes a refusal carries, in development', () => {
       ],
       prefixes: [],
     });
-  };
   const answer = async (status: number, code?: string) => {
     thrown.status = status;
     thrown.code = code;
     const logged = spyOn(console, 'error').mockImplementation(() => {});
-    const app = await build();
+    const app = build();
     const response = await app.handle(
       new Request('http://localhost/api/dash/permissions', { method: 'POST' })
     );
@@ -661,9 +656,8 @@ describe('a raw binding', () => {
   const next: { answer: 'ok' | 'refused' | 'extra' | 'wrong' } = {
     answer: 'ok',
   };
-  const build = async () => {
-    const { createApp } = await import('@/app');
-    return createApp({
+  const build = () =>
+    createApp({
       bindings: [
         bind(raw, {
           failure: MSG_INTERNAL_ERROR,
@@ -691,9 +685,8 @@ describe('a raw binding', () => {
       ],
       prefixes: [],
     });
-  };
   const get = async (method = 'GET') => {
-    const app = await build();
+    const app = build();
     return app.handle(
       new Request('http://localhost/api/health/storage', { method })
     );
@@ -756,9 +749,8 @@ describe('issues Elysia scoped past its 8 KiB echo limit', () => {
   });
   const QUERY_REFUSED = 'استعلام مرفوض';
   const BODY_REFUSED = 'جسم مرفوض';
-  const build = async (overrides: boolean) => {
-    const { createApp } = await import('@/app');
-    return createApp({
+  const build = (overrides: boolean) =>
+    createApp({
       bindings: [
         bind(strict, {
           failure: MSG_INTERNAL_ERROR,
@@ -775,13 +767,12 @@ describe('issues Elysia scoped past its 8 KiB echo limit', () => {
       ],
       prefixes: [],
     });
-  };
   const apps: Partial<
-    Record<'plain' | 'overridden', ReturnType<typeof CreateApp>>
+    Record<'plain' | 'overridden', ReturnType<typeof createApp>>
   > = {};
-  beforeAll(async () => {
-    apps.plain = await build(false);
-    apps.overridden = await build(true);
+  beforeAll(() => {
+    apps.plain = build(false);
+    apps.overridden = build(true);
   });
 
   const HUGE_KEY = 'k'.repeat(9000);
@@ -875,10 +866,9 @@ describe('a repeated query key', () => {
     response: { raw: z.object({ q: z.string().optional() }) },
     policy: PUBLIC,
   });
-  const app = { built: null as ReturnType<typeof CreateApp> | null };
-  const get = async (path: string) => {
+  const app = { built: null as ReturnType<typeof createApp> | null };
+  const get = (path: string) => {
     if (!app.built) {
-      const { createApp } = await import('@/app');
       app.built = createApp({
         bindings: [
           bind(entry, {
@@ -928,7 +918,6 @@ describe('a repeated query key', () => {
 
 describe('a parse failure that names no cause', () => {
   test('is the body’s unreadable refusal, the binding’s override included', async () => {
-    const { createApp } = await import('@/app');
     const app = createApp({
       bindings: [
         bind(
@@ -966,7 +955,6 @@ describe('a parse failure that names no cause', () => {
 });
 
 test('a binding on a path Better Auth serves is refused at boot, whatever its method', async () => {
-  const { createApp } = await import('@/app');
   const { BETTER_AUTH_ROUTE_PREFIX } = await import('@/lib/auth/allowed-paths');
   const at = (path: string) =>
     bind(
@@ -996,7 +984,6 @@ test('a binding on a path Better Auth serves is refused at boot, whatever its me
 });
 
 test('Elysia’s cookie error is a server fault: a logged 500, never a client’s 400', async () => {
-  const { createApp } = await import('@/app');
   const app = createApp({
     bindings: [
       bind(

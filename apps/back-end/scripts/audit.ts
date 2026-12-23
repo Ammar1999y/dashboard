@@ -14,6 +14,7 @@
  *
  * The `audit` script, the CI job and the lefthook gate all run this file.
  */
+import { processOutput } from './process-output';
 
 /**
  * A registry that could not answer, as opposed to one that answered "vulnerable".
@@ -94,11 +95,7 @@ async function runAudit(): Promise<{
     stdout: 'pipe',
     stderr: 'pipe',
   });
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(audit.stdout).text(),
-    new Response(audit.stderr).text(),
-    audit.exited,
-  ]);
+  const { stdout, stderr, code } = await processOutput(audit);
   return { code, stdout, output: `${stdout}${stderr}` };
 }
 
