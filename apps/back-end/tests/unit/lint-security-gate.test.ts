@@ -5,19 +5,29 @@
  * production image cannot resolve actually FAIL the check a developer and CI
  * run?
  *
- * ESLint is spawned directly so a probe's type errors cannot prevent the rule
+ * ESLint is started directly so a probe's type errors cannot prevent the rule
  * under test from running. The `lint` script is pinned separately below, by
- * whole `&&` stage.
+ * whole `&&` stage. The warning probe gets the real binary and a run of its
+ * own, so nothing but its warning can set the exit code. The rest go through
+ * `_eslint-batch-child.ts`, one process per workspace: building the
+ * type-aware program is nearly the whole cost, and there it is built once.
  *
  * **The probes are written INSIDE the repository**: `eslint.config.mjs` scopes
  * the type-aware block and the core import boundaries by `files`, so a probe
  * in an OS temp directory would meet neither. That scoping is part of what
  * this asserts. `.gitignore` carries the probe names as a backstop, and
- * `removeProbe` verifies the removal: `rmSync` ignores `maxRetries` for a
+ * `removeProbes` verifies the removal: `rmSync` ignores `maxRetries` for a
  * file, and a Windows handle held by an exiting child can outlive it.
  */
 import { expect, test } from 'bun:test';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,6 +36,12 @@ import * as z from 'zod';
 const REPO_ROOT = path.join(import.meta.dir, '..', '..');
 const ESLINT_CLI = fileURLToPath(
   new URL('bin/eslint.js', import.meta.resolve('eslint/package.json'))
+);
+const BATCH_CHILD = path.join(
+  import.meta.dir,
+  '..',
+  'fixtures',
+  '_eslint-batch-child.ts'
 );
 const FIXTURE = path.join(
   import.meta.dir,
@@ -133,15 +149,27 @@ const eslintReport = z.array(
   z.object({
     filePath: z.string(),
     messages: z.array(
-      z.object({ line: z.number(), ruleId: z.string().nullable() })
+      z.object({
+        // Absent on the notice for a file ESLint ignored.
+        line: z.number().optional(),
+        ruleId: z.string().nullable(),
+        severity: z.number(),
+      })
     ),
   })
 );
+const batchReport = z.array(
+  z.object({ exitCode: z.number(), stdout: z.string() })
+);
 
-// Each case runs type-aware ESLint. A timeout kills the case before `finally`
-// removes its probe, and the leftover probe then fails every later `lint` in
-// this repository.
+// A type-aware run on a loaded machine. The child is killed before the test
+// would be: a test timeout ends the process before `finally` removes the
+// probes, and a leftover probe then fails every later `lint` in this
+// repository.
+const LINT_CHILD_TIMEOUT_MS = 540_000;
 const LINT_RUN_TIMEOUT_MS = 600_000;
+
+const GATE_FLAGS = ['--max-warnings', '0', '--format', 'json'] as const;
 
 /**
  * The exact commands `lint` must run, as `&&`-joined stages.
@@ -160,104 +188,225 @@ const REQUIRED_LINT_STAGES = [
 ] as const;
 
 /**
- * Removes the probe and proves it is gone.
+ * Removes the probes and proves they are gone.
  *
  * A leaked probe is untracked, deliberately rule-violating source under `lib/`
  * that `git add -A` commits, after which everyone's `lint` gate fails on a file
  * they never wrote. `rmSync`'s `maxRetries` is documented as ignored unless
  * `recursive` is true, so the retry is explicit.
  */
-function removeProbe(file: string): void {
+function removeProbes(files: readonly string[]): void {
+  let left = files;
   for (let attempt = 0; attempt < 20; attempt++) {
-    try {
-      rmSync(file, { force: true });
-    } catch {
-      // A Windows handle from the just-exited child; retried below.
+    for (const file of left) {
+      try {
+        rmSync(file, { force: true });
+      } catch {
+        // A Windows handle from the just-exited child; retried below.
+      }
     }
-    if (!existsSync(file)) return;
+    left = left.filter((file) => existsSync(file));
+    if (left.length === 0) return;
     Bun.sleepSync(50);
   }
-  throw new Error(`probe could not be removed and is now untracked: ${file}`);
+  throw new Error(
+    `probes could not be removed and are now untracked: ${left.join(', ')}`
+  );
 }
 
-/** Runs the real ESLint gate over `targets` with `file` present, and removes it after. */
-async function lintWith(
-  file: string,
-  source: string,
-  targets: readonly string[] = [path.relative(REPO_ROOT, file)]
-): Promise<{ exitCode: number | null; stdout: string; output: string }> {
-  if (existsSync(file))
-    throw new Error(`refusing to overwrite existing probe: ${file}`);
-  writeFileSync(file, source, { flag: 'wx' });
+/** Runs `run` with every probe on disk, and removes the ones it created. */
+async function withProbes<T>(
+  probes: readonly (readonly [file: string, source: string])[],
+  run: () => Promise<T>
+): Promise<T> {
+  const created: string[] = [];
   try {
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        ESLINT_CLI,
-        ...targets,
-        '--max-warnings',
-        '0',
-        '--no-warn-ignored',
-      ],
-      {
-        cwd: REPO_ROOT,
-        env: { ...process.env, FORCE_COLOR: '0' },
-        stdout: 'pipe',
-        stderr: 'pipe',
+    for (const [file, source] of probes) {
+      // `wx` refuses an existing file, which is then not ours to remove.
+      const handle = openSync(file, 'wx');
+      created.push(file);
+      try {
+        writeFileSync(handle, source);
+      } finally {
+        closeSync(handle);
       }
-    );
-    const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    return { exitCode, stdout, output: `${stdout}\n${stderr}` };
+    }
+    return await run();
   } finally {
-    removeProbe(file);
+    removeProbes(created);
   }
 }
 
-/** The real ESLint gate over `source`, linted as `file` under `cwd`; nothing is written. */
-async function lintSource(
+async function runChild(
   cwd: string,
-  file: string,
-  source: string
-): Promise<{ exitCode: number | null; ruleLines: (rule: string) => number[] }> {
-  const child = Bun.spawn(
-    [
-      process.execPath,
-      ESLINT_CLI,
-      '--stdin',
-      '--stdin-filename',
-      file,
-      '--format',
-      'json',
-      '--max-warnings',
-      '0',
-    ],
-    {
-      cwd,
-      env: { ...process.env, FORCE_COLOR: '0' },
-      stdin: new TextEncoder().encode(source),
-      stdout: 'pipe',
-      stderr: 'pipe',
-    }
-  );
-  const [stdout, exitCode] = await Promise.all([
+  args: readonly string[],
+  options: { env?: Record<string, string>; input?: string } = {}
+): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+  const child = Bun.spawn([process.execPath, '--no-env-file', ...args], {
+    cwd,
+    env: { ...process.env, FORCE_COLOR: '0', ...options.env },
+    stdin: new TextEncoder().encode(options.input ?? ''),
+    stdout: 'pipe',
+    stderr: 'pipe',
+    timeout: LINT_CHILD_TIMEOUT_MS,
+  });
+  const [stdout, stderr, exitCode] = await Promise.all([
     new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
     child.exited,
   ]);
-  const messages = eslintReport
-    .parse(JSON.parse(stdout))
-    .flatMap((result) => result.messages);
+  if (child.signalCode !== null)
+    throw new Error(`ESLint was killed (${child.signalCode}): ${stderr}`);
+  return { exitCode, stdout, stderr };
+}
+
+interface LintedFile {
+  messages: { line: number; ruleId: string; severity: number }[];
+  /** The lines `rule` reported, in order. */
+  ruleLines: (rule: string) => number[];
+}
+
+/** One ESLint command line's exit code and JSON report. */
+interface RawRun {
+  exitCode: number;
+  stdout: string;
+}
+
+interface GateRun {
+  exitCode: number;
+  files: LintedFile[];
+}
+
+/**
+ * Reads a report that must cover exactly `files`, in the order given. A file
+ * ESLint ignored, could not parse or left out reports none of the rules
+ * asserted below, so it throws here rather than pass as clean.
+ */
+function readRun(
+  cwd: string,
+  files: readonly string[],
+  { exitCode, stdout }: RawRun
+): GateRun {
+  const report = eslintReport.parse(JSON.parse(stdout));
+  expect(report).toHaveLength(files.length);
   return {
     exitCode,
-    ruleLines: (rule) =>
-      messages.filter(({ ruleId }) => ruleId === rule).map(({ line }) => line),
+    files: files.map((file) => {
+      const result = report.find(
+        ({ filePath }) => path.relative(cwd, filePath) === path.normalize(file)
+      );
+      const notLinted = `ESLint did not lint ${file}: ${stdout}`;
+      if (!result) throw new Error(notLinted);
+      const messages = result.messages.map(({ line, ruleId, severity }) => {
+        if (line === undefined || ruleId === null) throw new Error(notLinted);
+        return { line, ruleId, severity };
+      });
+      return {
+        messages,
+        ruleLines: (rule) =>
+          messages
+            .filter(({ ruleId }) => ruleId === rule)
+            .map(({ line }) => line),
+      };
+    }),
   };
 }
 
-function fixtureSource(file = FIXTURE): string {
+interface GateJob {
+  files: readonly string[];
+  /** Linted in memory as `files[0]`; absent, the files are read from disk. */
+  source?: string;
+}
+
+/** Runs every job in one process under `cwd`, each as its own command line. */
+async function lintBatch(
+  cwd: string,
+  jobs: readonly GateJob[]
+): Promise<RawRun[]> {
+  const { exitCode, stdout, stderr } = await runChild(cwd, [BATCH_CHILD], {
+    // On a "single run", CI's default, typescript-eslint builds one program for
+    // files on disk and a second for sources in memory.
+    env: { TSESTREE_SINGLE_RUN: 'false' },
+    input: JSON.stringify(
+      jobs.map(({ files, source }) =>
+        source === undefined
+          ? { args: [...files, ...GATE_FLAGS] }
+          : {
+              args: ['--stdin', '--stdin-filename', ...files, ...GATE_FLAGS],
+              source,
+            }
+      )
+    ),
+  });
+  if (exitCode !== 0) throw new Error(`ESLint batch failed: ${stderr}`);
+  const runs = batchReport.parse(JSON.parse(stdout));
+  expect(runs).toHaveLength(jobs.length);
+  return runs;
+}
+
+function dependencyJob({
+  file,
+  lines,
+}: (typeof DEPENDENCY_CASES)[number]): GateJob {
+  return { files: [file], source: lines.join('\n') };
+}
+
+const FLOATING_JOB: GateJob = {
+  files: [path.relative(REPO_ROOT, FLOATING_PROBE)],
+};
+const BOUNDARY_JOB: GateJob = {
+  files: [path.relative(REPO_ROOT, BOUNDARY_PROBE), DOCS_LOADER],
+};
+
+const batches = new Map<string, Promise<Map<string, RawRun>>>();
+
+/**
+ * The run of the job over `files`. The first test to ask starts its
+ * workspace's batch; each test reads its own report, so one bad report fails
+ * its test alone, while a batch that could not run fails them all.
+ */
+async function gateRun(cwd: string, { files }: GateJob): Promise<GateRun> {
+  let batch = batches.get(cwd);
+  if (!batch) {
+    batch = startBatch(cwd);
+    batches.set(cwd, batch);
+  }
+  const runs = await batch;
+  const run = runs.get(files.join('\n'));
+  if (!run) throw new Error(`no gate run covers ${files.join(', ')}`);
+  return readRun(cwd, files, run);
+}
+
+async function startBatch(cwd: string): Promise<Map<string, RawRun>> {
+  const inMemory = DEPENDENCY_CASES.filter((entry) => entry.cwd === cwd).map(
+    (entry) => dependencyJob(entry)
+  );
+  // Files on disk first: a source linted in memory replaces that module in the
+  // program every later job is typed against.
+  const jobs =
+    cwd === REPO_ROOT ? [FLOATING_JOB, BOUNDARY_JOB, ...inMemory] : inMemory;
+  const runs = await withProbes(
+    cwd === REPO_ROOT
+      ? [
+          [FLOATING_PROBE, fixtureSource(FLOATING_FIXTURE)],
+          [BOUNDARY_PROBE, BOUNDARY_CROSSINGS.join('\n')],
+        ]
+      : [],
+    () => lintBatch(cwd, jobs)
+  );
+  return new Map(
+    runs.map((run, index) => [jobs[index]?.files.join('\n') ?? '', run])
+  );
+}
+
+/** The only file of a one-file run. */
+function onlyFile({ files }: GateRun): LintedFile {
+  const [file] = files;
+  if (!file || files.length !== 1) throw new Error('expected one linted file');
+  return file;
+}
+
+function fixtureSource(file: string): string {
   const fixture: unknown = JSON.parse(readFileSync(file, 'utf8'));
   if (
     typeof fixture !== 'object' ||
@@ -265,14 +414,14 @@ function fixtureSource(file = FIXTURE): string {
     !('source' in fixture) ||
     typeof fixture.source !== 'string'
   )
-    throw new Error('security warning fixture has no string source');
+    throw new Error(`${path.basename(file)} has no string source`);
   return fixture.source;
 }
 
 test('the lint script still runs ESLint over the tree with no warning budget', () => {
-  // What the two spawns below stand in for. `--max-warnings 0` is the whole
-  // reason a `security/*` warning is a failure at all, and `eslint .` is what
-  // makes it cover files no hook happened to stage.
+  // What the runs below stand in for. `--max-warnings 0` is the whole reason a
+  // `security/*` warning is a failure at all, and `eslint .` is what makes it
+  // cover files no hook happened to stage.
   const manifest: unknown = JSON.parse(
     readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')
   );
@@ -297,13 +446,23 @@ test('the lint script still runs ESLint over the tree with no warning budget', (
 test(
   'a security/* warning fails the lint gate',
   async () => {
-    const { exitCode, output } = await lintWith(PROBE, fixtureSource());
-
-    expect(exitCode).not.toBe(0);
-    expect(output).toContain(path.basename(PROBE));
-    expect(output).toMatch(
-      /warning\s+Found non-literal argument to RegExp Constructor\s+security\/detect-non-literal-regexp/
+    const file = path.relative(REPO_ROOT, PROBE);
+    const { exitCode, files } = await withProbes(
+      [[PROBE, fixtureSource(FIXTURE)]],
+      async () =>
+        readRun(
+          REPO_ROOT,
+          [file],
+          await runChild(REPO_ROOT, [ESLINT_CLI, file, ...GATE_FLAGS])
+        )
     );
+
+    // The one finding is a warning (severity 1), so the budget alone fails the
+    // run; an error beside it would hide a gate that lets warnings through.
+    expect(files.flatMap(({ messages }) => messages)).toEqual([
+      { line: 2, ruleId: 'security/detect-non-literal-regexp', severity: 1 },
+    ]);
+    expect(exitCode).toBe(1);
   },
   LINT_RUN_TIMEOUT_MS
 );
@@ -311,14 +470,12 @@ test(
 test(
   'a floating promise on a security check fails the lint gate',
   async () => {
-    const { exitCode, output } = await lintWith(
-      FLOATING_PROBE,
-      fixtureSource(FLOATING_FIXTURE)
-    );
+    const run = await gateRun(REPO_ROOT, FLOATING_JOB);
 
-    expect(exitCode).not.toBe(0);
-    expect(output).toContain(path.basename(FLOATING_PROBE));
-    expect(output).toContain('no-floating-promises');
+    expect(run.exitCode).toBe(1);
+    expect(
+      onlyFile(run).ruleLines('@typescript-eslint/no-floating-promises')
+    ).toHaveLength(1);
   },
   LINT_RUN_TIMEOUT_MS
 );
@@ -326,51 +483,32 @@ test(
 test(
   'a dynamic import or import type across a core boundary fails the lint gate, and the docs loader alone may load field docs',
   async () => {
-    const { exitCode, stdout } = await lintWith(
-      BOUNDARY_PROBE,
-      BOUNDARY_CROSSINGS.join('\n'),
-      [
-        '--format',
-        'json',
-        path.relative(REPO_ROOT, BOUNDARY_PROBE),
-        DOCS_LOADER,
-      ]
+    const { exitCode, files } = await gateRun(REPO_ROOT, BOUNDARY_JOB);
+    const [probe, loader] = files.map(({ messages }) =>
+      messages
+        .filter(({ ruleId }) => ruleId.startsWith('no-restricted-'))
+        .map(({ line }) => line)
     );
-    const report = eslintReport.parse(JSON.parse(stdout));
-    const boundaryLines = (file: string) =>
-      report
-        .filter(
-          ({ filePath }) =>
-            path.relative(REPO_ROOT, filePath) ===
-            path.relative(REPO_ROOT, file)
-        )
-        .flatMap(({ messages }) => messages)
-        .filter(({ ruleId }) => ruleId?.startsWith('no-restricted-') === true)
-        .map(({ line }) => line);
 
-    expect(exitCode).not.toBe(0);
-    expect(boundaryLines(BOUNDARY_PROBE)).toEqual(
-      BOUNDARY_CROSSINGS.map((_line, index) => index + 1)
-    );
+    expect(exitCode).toBe(1);
+    expect(probe).toEqual(BOUNDARY_CROSSINGS.map((_line, index) => index + 1));
     // Not vacuous: the loader does import field docs, dynamically.
     expect(readFileSync(path.join(REPO_ROOT, DOCS_LOADER), 'utf8')).toMatch(
       /import\('[^']+\.docs'\)/
     );
-    expect(boundaryLines(path.join(REPO_ROOT, DOCS_LOADER))).toEqual([]);
+    expect(loader).toEqual([]);
   },
   LINT_RUN_TIMEOUT_MS
 );
 
 test.each(DEPENDENCY_CASES)(
   'a production import the image cannot resolve fails the lint gate ($file)',
-  async ({ cwd, file, lines, flagged, literal }) => {
-    const { exitCode, ruleLines } = await lintSource(
-      cwd,
-      file,
-      lines.join('\n')
-    );
+  async (entry) => {
+    const { cwd, flagged, literal } = entry;
+    const run = await gateRun(cwd, dependencyJob(entry));
+    const { ruleLines } = onlyFile(run);
 
-    expect(exitCode).not.toBe(0);
+    expect(run.exitCode).toBe(1);
     expect(ruleLines('import-x/no-extraneous-dependencies')).toEqual([
       ...flagged,
     ]);

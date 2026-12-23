@@ -338,9 +338,8 @@
     committer), and its deep interprocedural taint analysis is more than a
     codebase this size needs. Snyk Code and SonarQube overlap Semgrep OSS and
     the ESLint security plugins without adding a distinct signal at this size.
-    What runs instead: Semgrep OSS and gitleaks (`security.yml`), `bun audit`
-    (the `audit` job in `.github/workflows/ci.yml`) and Renovate's
-    vulnerability alerts.
+    What runs instead: Semgrep OSS, gitleaks and `bun audit` (all in
+    `security.yml`) and Renovate's vulnerability alerts.
 
 <!-- 80–88 come from the performance audit (2026-10-16, retired 2026-10-31) and its re-measurement on 2026-10-31. Every figure is from the Windows development machine under load from other sessions: read timings as relative, not as deployment expectations. Nothing was measured on the VPS. -->
 

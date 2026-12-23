@@ -25,8 +25,16 @@ describe('which checks a push leaves out', () => {
       ['docs/a.md', 'design-prototypes/x.html', '.claude/settings.json'],
       ['checks'],
     ],
-    ['README is checked', ['README.md'], []],
-    ['README beside notes', ['README.md', 'notes.md'], []],
+    [
+      'README is checked, by no app job',
+      ['README.md'],
+      ['front-end', 'back-end'],
+    ],
+    [
+      'README beside notes',
+      ['README.md', 'notes.md'],
+      ['front-end', 'back-end'],
+    ],
     ['root source is not prose', ['read.tsx'], []],
     ['a root script', ['scripts/push-scope.mjs'], []],
     [
@@ -47,7 +55,18 @@ describe('which checks a push leaves out', () => {
     ],
     ['shared code', ['packages/shared/src/x.ts'], []],
     ['the lockfile', ['bun.lock'], []],
-    ['a workflow', ['.github/workflows/ci.yml'], []],
+    ['a workflow', ['.github/workflows/ci.yml'], ['front-end', 'back-end']],
+    [
+      'a workflow beside back-end code',
+      ['.github/workflows/ci.yml', 'apps/back-end/a.ts'],
+      ['front-end'],
+    ],
+    [
+      'a workflow beside shared code',
+      ['.github/workflows/ci.yml', 'packages/shared/src/x.ts'],
+      [],
+    ],
+    ['the hooks', ['lefthook.yml'], []],
     ['nothing known', null, []],
     ['no path', [], []],
   ];

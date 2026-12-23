@@ -66,13 +66,6 @@ jobs:
         # only its own run lints it and applies the stricter tsconfig on its own.
         working-directory: packages/shared
         run: bun run lint && bun run format:check
-      - name: Front-end typecheck
-        # The other consumer of `@app/shared`, which compiles it under a
-        # different target and without `noUncheckedIndexedAccess`, so a shared
-        # change can pass both runs above and still break it. The command is the
-        # front-end's lefthook typecheck job.
-        working-directory: apps/front-end
-        run: bun run typecheck
       - name: Root files lint and format
         # The guard script, hooks, workflows and manifests live above every
         # workspace; without this step nothing would check them.
@@ -143,8 +136,8 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: bun dedupe --check
       - name: Boot smoke test
-        # Replaces `next build`. A Bun server has no build artefact, so this is
-        # what forces the module graph to evaluate — lib/env.server.ts throws at
+        # Building an executable does not run the application, so this is what
+        # forces the module graph to evaluate — lib/env.server.ts throws at
         # load on a missing var, and the SQLite stores open lazily. It boots the
         # real server and asserts readiness, headers, routing and the maintenance
         # guard.
@@ -402,10 +395,11 @@ jobs:
             fi
           done
 
-  # `verify` typechecks the front-end only as a consumer of `@app/shared`. Its
-  # own lint (with the CSS browserslist audit), format and tests ran nowhere but
-  # a developer's machine. `bun run test` is `tests/` plus the theme tests under
-  # `scripts/lib/`, the per-theme contrast gate among them.
+  # `lint` type-checks first, which is also the check on `@app/shared` as this
+  # app compiles it: another target, and no `noUncheckedIndexedAccess`. Then
+  # ESLint, the CSS browserslist audit and the generated icon bundle.
+  # `bun run test` is `tests/` plus the theme tests under `scripts/lib/`, the
+  # per-theme contrast gate among them.
   front-end:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -421,25 +415,89 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - working-directory: ${{ github.workspace }}
-        run: test -f bun.lock && bun install --frozen-lockfile
+        run: bun install --frozen-lockfile
       - name: Lint
         run: bun run lint
       - name: Format
         run: bun run format:check
+      - name: The committed web manifest matches its source
+        run: bun --bun scripts/generate-manifest.ts && git diff --exit-code -- public/manifest.json
       - name: Tests
         run: bun run test
 
-  # The database-backed tiers. Their own job because they need a PostgreSQL
-  # service container, and because keeping them out of `verify` means a lint
-  # failure and an integration failure are two separate signals.
+  # The only production build of the front-end before Coolify's. `next build`
+  # is where a bundler-only failure, an inline script the CSP would block
+  # (`postbuild`) and an export stylesheet outside the browserslist show, and
+  # the image is where a file the Dockerfile does not copy does.
+  front-end-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the front-end image
+        # Throwaway public values: `next build` refuses missing origins.
+        run: |
+          docker build --file apps/front-end/Dockerfile --tag front-end:ci \
+            --build-arg NEXT_PUBLIC_URL=https://app.example.invalid \
+            --build-arg NEXT_PUBLIC_API_URL=https://app.example.invalid \
+            --build-arg NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA \
+            --build-arg NEXT_PUBLIC_ENABLED_OTP_CHANNELS=email \
+            --build-arg NEXT_PUBLIC_ENABLED_2FA_METHODS=totp,backup_code \
+            .
+      - name: It serves a page, its script and the production policy, as a non-root user
+        # `/robots.txt` is Coolify's health check. The script proves
+        # `.next/static`, which the server answers a page without.
+        run: |
+          set -euo pipefail
+          test "$(docker run --rm --entrypoint id front-end:ci -u)" = 1000
+          docker run -d --name web front-end:ci
+          trap 'docker logs web' EXIT
+          for _ in $(seq 1 60); do
+            if docker exec web curl -fsS -m 5 -o /dev/null http://127.0.0.1:3000/robots.txt 2> /dev/null; then break; fi
+            sleep 1
+          done
+          docker exec web curl -fsS -m 5 -o /dev/null http://127.0.0.1:3000/robots.txt
+          docker exec web curl -sS -i -m 10 http://127.0.0.1:3000/dash/sign-in > "$RUNNER_TEMP/page.txt"
+          head -n 1 "$RUNNER_TEMP/page.txt" | grep -F ' 200'
+          grep -i '^content-security-policy: .*script-src .*sha256-' "$RUNNER_TEMP/page.txt"
+          script=$(grep -oE '/_next/static/[^"]+\.js' "$RUNNER_TEMP/page.txt" | sort -u | sed -n 1p)
+          test -n "$script"
+          docker exec web curl -fsS -m 10 -o /dev/null "http://127.0.0.1:3000$script"
+
+  # The database-backed tiers, one runner each: run in sequence they took as long
+  # as every other job together several times over, and a failure in one hid the
+  # results of the next. Apart from `verify` because they need a PostgreSQL
+  # service container, and so that a lint failure and an integration failure are
+  # two separate signals.
   #
   # Nothing here is preserved between runs: the container dies with the runner
   # VM, so a destructive suite has nothing to damage and needs no cleanup logic.
   # The harness still provisions and drops its own databases, because the same
   # command has to be safe on a developer machine where that is not true.
   tests:
+    name: tests (${{ matrix.tier }})
+    strategy:
+      # Every tier reports, whichever fails first.
+      fail-fast: false
+      matrix:
+        include:
+          # Coverage on this tier alone: the floor below describes it. The
+          # reporters come from `bunfig.toml`, which wins over
+          # `--coverage-reporter` on the command line (measured).
+          - tier: integration
+            coverage: --coverage
+          # Every test here owns a real socket, a real child process or a real
+          # signal. It is also the tier where the win32-skipped cases run.
+          - tier: process
+          # The ONLY tier that boots the disabled, TOTP-only, backup-only,
+          # passkey-only, OTP-email and OTP-WhatsApp configurations, each of
+          # which is decided at MODULE LOAD and therefore unreachable from any
+          # other tier.
+          - tier: matrix
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/back-end
@@ -495,63 +553,35 @@ jobs:
             echo "OTP_HMAC_KEYRING={\"ci\":{\"generation\":1,\"secret\":\"$(key)\"}}"
           } >> "$GITHUB_ENV"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      # Its own step, deliberately. `package.json` was once edited without
-      # regenerating `bun.lock`, so every CI install would have failed while
-      # every local command passed, because `node_modules` was already
-      # populated. No test that assumes an installed tree can detect that.
-      - name: Assert the lockfile is present
-        # On the pinned Bun, `--frozen-lockfile` installs from `package.json`
-        # and exits 0 when no lockfile exists at all, so a checkout or ignore
-        # mistake removes the supply-chain anchor without failing anything.
-        working-directory: ${{ github.workspace }}
-        run: test -f bun.lock
       - working-directory: ${{ github.workspace }}
         run: bun install --frozen-lockfile
-      - name: Integration tests
+      - name: Tests
         # The harness migration builds the test template, so no separate migrate
         # step can drift from the schema used by the tests.
-        #
-        # The reporters come from `bunfig.toml`, which wins over
-        # `--coverage-reporter` on the command line (measured). Without the gate
-        # in the next step these flags computed coverage and threw it away, which
-        # reads as a gate and gates nothing.
+        env:
+          TIER: ${{ matrix.tier }}
+          COVERAGE: ${{ matrix.coverage }}
         run: >-
-          bun run test:integration --
-          --reporter=junit --reporter-outfile=reports/junit-integration.xml
-          --coverage
-      - name: Process tests
-        # Its own step for the same reason `bun run smoke` is separate: every
-        # test here owns a real socket, a real child process or a real signal.
-        # It is also the tier where the win32-skipped cases actually run.
-        run: >-
-          bun run test:process --
-          --reporter=junit --reporter-outfile=reports/junit-process.xml
-      - name: Configuration matrix tests
-        # The ONLY tier that boots the disabled, TOTP-only, backup-only,
-        # passkey-only, OTP-email and OTP-WhatsApp configurations, each of which
-        # is decided at MODULE LOAD and therefore unreachable from any other
-        # tier. Nothing ran it: `test:all` did, and no gate calls `test:all`.
-        run: >-
-          bun run test:matrix --
-          --reporter=junit --reporter-outfile=reports/junit-matrix.xml
+          bun run "test:$TIER" --
+          --reporter=junit --reporter-outfile="reports/junit-$TIER.xml"
+          ${COVERAGE:+"$COVERAGE"}
       - name: Publish test reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: junit-tests
-          # One file per tier, or per configuration row where a tier has rows.
+          name: junit-${{ matrix.tier }}
+          # One file per child `bun test`: the tier, or each of its rows.
           path: apps/back-end/reports/junit-*.xml
           if-no-files-found: warn
           retention-days: 14
       - name: Coverage floor
-        # LAST in this job, and that placement is the point: a coverage dip is a
-        # ratchet signal rather than a correctness failure, and sitting ahead of
-        # the process tier it skipped `tests/process/startup-gates.test.ts` — the
-        # fail-closed admission gates — over a percentage.
+        # After the reports are published: a coverage dip is a ratchet signal
+        # rather than a correctness failure.
         #
         # Bun's own `coverageThreshold` cannot express this floor: it is applied
         # per FILE on 1.4.X, and this repository has files a given tier
         # legitimately never loads. See the script's header.
+        if: matrix.tier == 'integration'
         run: bun scripts/check-coverage.ts
 
   # A `test.if` case is decided by load-time configuration, so one that every
@@ -588,26 +618,8 @@ jobs:
       - name: Lint workflows
         run: actionlint
       - name: Workflow security
-        run: zizmor --offline --no-progress .github/workflows
-
-  audit:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - name: Assert the lockfile is present
-        # On the pinned Bun, `--frozen-lockfile` installs from `package.json`
-        # and exits 0 when no lockfile exists at all, so a checkout or ignore
-        # mistake removes the supply-chain anchor without failing anything.
-        run: test -f bun.lock
-      - run: bun install --frozen-lockfile
-      - name: Dependency audit
-        # One lockfile for the whole workspace, so this audits every app.
-        working-directory: apps/back-end
-        # `scripts/audit.ts`, not `bun audit`: it retries a registry 5xx and
-        # passes a real advisory straight through. Same command as the pre-push
-        # gate.
-        run: bun run audit
+        # Online, unlike the hook: the audits for a vulnerable, impersonated or
+        # stale action need GitHub's API.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --no-progress .github/workflows

@@ -27,7 +27,7 @@
 /* eslint-disable unicorn/no-process-exit -- CLI entry point: the exit code IS
    this tool's result contract, which is the case the rule excepts */
 import { SQL } from 'bun';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -59,6 +59,19 @@ interface Tier {
   flags: readonly string[];
   /** How many worker databases to provision. */
   workers: 'auto' | 1;
+  /**
+   * Per-file durations for `--parallel`, which then starts the slowest files
+   * first; without them it goes by path, and a long file can start last. They
+   * only order the files. A forwarded `--update-timings` rewrites the file.
+   */
+  timings?: string;
+  /**
+   * Files, by name, that a whole-tier run gives a child and a database of
+   * their own beside the serial rest. Only for a file that waits rather than
+   * works, binds no fixed port and shares no directory: anything else skews
+   * the rest's timing assertions or collides with them.
+   */
+  beside?: readonly string[];
   /**
    * Extra environment for the child, layered UNDER `NODE_ENV`.
    *
@@ -143,13 +156,17 @@ const TIERS: Record<string, Tier> = {
    * costs a preload run per file, which is free without a database and would be
    * a clone per file with one.
    *
-   * `--parallel` implies `--isolate`. Four workers took the tier from 195 s to
-   * 110 s, peaking at 2.5 GB; eight were no faster, because
-   * `lint-security-gate.test.ts` alone takes about 100 s.
+   * `--parallel` implies `--isolate`. Four workers peak at 2.5 GB.
+   *
+   * The timeout bounds a hang, as the database tiers' does: on a busy machine
+   * a case that takes 0.5 s alone has taken 7 s.
    */
   unit: {
     database: false,
-    flags: [`--parallel=${Math.min(4, os.availableParallelism())}`],
+    flags: [
+      `--parallel=${Math.min(4, os.availableParallelism())}`,
+      '--timeout=30000',
+    ],
     workers: 1,
     nodeEnv: 'test',
     // Same reason as the integration tier: read at module load, so it cannot be
@@ -170,6 +187,7 @@ const TIERS: Record<string, Tier> = {
     database: true,
     flags: ['--no-isolate'],
     workers: 'auto',
+    timings: './tests/helpers/integration-timings.json',
     nodeEnv: 'development',
     contractCoverage: true,
     documentCheck: true,
@@ -246,8 +264,17 @@ const TIERS: Record<string, Tier> = {
    * Serial. Every test here owns a real socket, a real child process or a real
    * file lock, and two of them competing for a port is a failure with nothing to
    * do with the assertion.
+   *
+   * The two beside it wait out a cron minute and an R2 deadline in children
+   * that are idle meanwhile and listen, if at all, on port 0.
    */
-  process: { database: true, flags: [], workers: 1, nodeEnv: 'development' },
+  process: {
+    database: true,
+    flags: [],
+    workers: 1,
+    nodeEnv: 'development',
+    beside: ['r2-deadline.test.ts', 'schedule-drain.test.ts'],
+  },
   /**
    * The configuration matrix. One child per row, serially, against one worker
    * database that each row resets.
@@ -373,6 +400,16 @@ function rowReporterFlags(
   });
 }
 
+/**
+ * Whole, unfiltered runs only: a filter or shard may leave a child no test,
+ * which `bun test` fails, and one coverage report cannot hold three runs.
+ */
+const besideRequested =
+  !forwardedNames[0] &&
+  forwardedFlags.every((flag) => flag.startsWith('--reporter'))
+    ? (tier.beside ?? [])
+    : [];
+
 loadTestEnv();
 
 const runToken = newRunToken(
@@ -409,7 +446,9 @@ async function provision(): Promise<void> {
 
   const budget = await maxWorkers(admin);
   const requested =
-    tier?.workers === 'auto' ? Number(process.env.TEST_WORKERS ?? 4) : 1;
+    tier?.workers === 'auto'
+      ? Number(process.env.TEST_WORKERS ?? 4)
+      : 1 + besideRequested.length;
   const workers = Math.max(1, Math.min(requested, budget));
   if (workers < requested)
     console.log(
@@ -461,6 +500,75 @@ const contractCoverageDir =
  */
 const DATABASE_CASE_TIMEOUT_MS = 30_000;
 
+function testCommand(
+  flags: readonly string[],
+  row: { name?: string; files?: readonly string[] }
+): string[] {
+  return [
+    process.execPath,
+    'test',
+    '--no-env-file',
+    ...flags,
+    ...rowReporterFlags(
+      configurationCoverageFlags(forwardedFlags, {
+        fullTier: !forwardedNames[0],
+        focused: row.files !== undefined,
+      }),
+      row
+    ),
+  ];
+}
+
+function childEnv(): Record<string, string | undefined> {
+  return {
+    ...process.env,
+    ...tier?.env,
+    NODE_ENV: tier?.nodeEnv,
+    ...(tier?.database && { HARNESS_RUN_TOKEN: runToken }),
+    RESPONSE_CONTRACT_CHECK: 'enforce',
+    ...(contractCoverageDir && {
+      RESPONSE_CONTRACT_COVERAGE_DIR: contractCoverageDir,
+    }),
+  };
+}
+
+/** Ctrl-C must still reach the teardown rather than orphaning N databases. */
+function forwardSignals(child: Bun.Subprocess): void {
+  const forward = (signal: NodeJS.Signals) => () => child.kill(signal);
+  process.on('SIGINT', forward('SIGINT'));
+  process.on('SIGTERM', forward('SIGTERM'));
+}
+
+/**
+ * One `beside` file in its own child, its output held back so it cannot land
+ * inside another file's. Its JUnit report is named after it, as a row's is.
+ */
+async function runBeside(
+  flags: readonly string[],
+  file: string,
+  workerId: number
+): Promise<{ file: string; code: number; output: string }> {
+  const child = Bun.spawn(
+    [
+      ...testCommand(flags, { name: path.basename(file, '.test.ts') }),
+      `tests/${tierName}/${file}`,
+    ],
+    {
+      cwd: REPO_ROOT,
+      // What `--parallel` sets: the preload names the database from it.
+      env: { ...childEnv(), BUN_TEST_WORKER_ID: String(workerId) },
+      stdio: ['inherit', 'pipe', 'pipe'],
+    }
+  );
+  forwardSignals(child);
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  return { file, code, output: `${stdout}${stderr}` };
+}
+
 const startedAt = Date.now();
 let exitCode = 1;
 try {
@@ -469,7 +577,10 @@ try {
   const flags = [...tier.flags];
   if (tier.database) {
     flags.push(`--timeout=${DATABASE_CASE_TIMEOUT_MS}`);
-    if (run.created.length > 1) flags.push(`--parallel=${run.created.length}`);
+    if (tier.workers === 'auto' && run.created.length > 1) {
+      flags.push(`--parallel=${run.created.length}`);
+      if (tier.timings) flags.push(`--timings=${tier.timings}`);
+    }
     flags.push('--preload', './tests/helpers/preload-database.ts');
   }
   // After the database preload: it loads the application.
@@ -485,6 +596,17 @@ try {
       ? (row.files ?? []).map((file) => `tests/${tierName}/${file}`)
       : []
   );
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- a tier directory named by a key of `TIERS`
+  const tierFiles = readdirSync(path.join(REPO_ROOT, 'tests', tierName)).map(
+    (file) => `tests/${tierName}/${file}`
+  );
+  // Too few connections for a database each: they run in the serial child.
+  const beside =
+    run.created.length > besideRequested.length ? besideRequested : [];
+  const besideRuns = beside.map((file, index) =>
+    runBeside(flags, file, index + 2)
+  );
+
   for (const row of rows) {
     // A narrowed name keeps the files of the row it is a filter for.
     const selections = row.files
@@ -494,57 +616,48 @@ try {
       : [selection];
     if (selections.length === 0) continue;
     const ignored = exclusive.filter((file) => !selections.includes(file));
-    // `bun test` fails a filter that matches only ignored files.
+    // `bun test` fails a filter that matches only ignored files. A name that
+    // also matches others still runs them here.
+    const named = forwardedNames[0]
+      ? tierFiles.filter((file) => file.includes(selection))
+      : [];
     if (
       !row.files &&
-      ignored.some((file) => file.includes(selection)) &&
-      forwardedNames[0]
+      named.length > 0 &&
+      named.every((file) => ignored.includes(file))
     )
       continue;
     if (row.name) console.log(`\n── configuration: ${row.name} ──`);
     const child = Bun.spawn(
       [
-        process.execPath,
-        'test',
-        '--no-env-file',
-        ...flags,
-        ...rowReporterFlags(
-          configurationCoverageFlags(forwardedFlags, {
-            fullTier: !forwardedNames[0],
-            focused: row.files !== undefined,
-          }),
-          row
-        ),
-        ...ignored.map((file) => `--path-ignore-patterns=${file}`),
+        ...testCommand(flags, row),
+        ...[
+          ...ignored,
+          ...beside.map((file) => `tests/${tierName}/${file}`),
+        ].map((file) => `--path-ignore-patterns=${file}`),
         ...selections,
       ],
       {
         cwd: REPO_ROOT,
         env: {
-          ...process.env,
-          ...tier.env,
+          ...childEnv(),
           ...row.env,
           ...(row.name && { TWO_FACTOR_MATRIX: row.name }),
-          NODE_ENV: tier.nodeEnv,
-          ...(tier.database && { HARNESS_RUN_TOKEN: runToken }),
-          RESPONSE_CONTRACT_CHECK: 'enforce',
-          ...(contractCoverageDir && {
-            RESPONSE_CONTRACT_COVERAGE_DIR: contractCoverageDir,
-          }),
         },
         stdio: ['inherit', 'inherit', 'inherit'],
       }
     );
-
-    // Ctrl-C must still reach the teardown below rather than orphaning N
-    // databases.
-    const forward = (signal: NodeJS.Signals) => () => child.kill(signal);
-    process.on('SIGINT', forward('SIGINT'));
-    process.on('SIGTERM', forward('SIGTERM'));
+    forwardSignals(child);
 
     const code = await child.exited;
     // Every row runs: stopping at the first failure hides which OTHER
     // configurations are broken, and that inventory is the whole point.
+    if (code !== 0) exitCode = code;
+  }
+
+  for (const besideRun of besideRuns) {
+    const { file, code, output } = await besideRun;
+    console.log(`\n── beside the tier: ${file} ──\n${output}`);
     if (code !== 0) exitCode = code;
   }
 

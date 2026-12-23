@@ -67,11 +67,11 @@ pre-commit:
       exclude: '{apps/**,packages/**}'
       run: bun fmt --no-script --check {staged_files}
     # No `exclude`, unlike the two jobs above: the workspace manifests are the
-    # point. The script reads every manifest whatever was staged; the glob only
-    # decides whether a commit is one it needs to look at.
+    # point. The scripts read every manifest and the lockfile whatever was
+    # staged; the glob only decides whether a commit is one to look at.
     - name: dependency parity
-      glob: '{package.json,apps/*/package.json,packages/*/package.json}'
-      run: bun scripts/check-dependency-parity.mjs
+      glob: '{package.json,bun.lock,apps/*/package.json,packages/*/package.json}'
+      run: bun run check:deps
     - name: secrets
       run: mise exec -- gitleaks git --staged --redact --verbose --no-banner
 
@@ -87,15 +87,16 @@ pre-commit:
 #   `doc-references` reads the back-end sources too, so it runs before the
 #   test stage, not beside it.
 # - Memory, measured alone: front-end ESLint peaks at 2.6 GB, back-end ESLint at
-#   2.1 GB, each semgrep scan at 0.5 GB. All of it at once swapped an 8 GB
-#   machine for 7-15 minutes; the two lints side by side take 190 s.
+#   2.1 GB, the back-end unit tier at 2.5 GB, the front-end tests at 1 GB, each
+#   semgrep scan at 0.5 GB. Everything at once swapped an 8 GB machine for 7-15
+#   minutes; nothing here goes past the two lints' 4.7 GB.
 #
 # `piped`: a failed stage stops the next; the jobs inside a stage still run in
 # parallel.
 #
 # The tags are what `push-scope.mjs` may leave out: `checks` for a push of
-# prose alone, `front-end` or `back-end` for the slow jobs of the app a push
-# does not touch. No job here takes a `root:` or a file filter: `verify` is
+# prose alone, `front-end` or `back-end` for the slow jobs of an app the push
+# cannot affect. No job here takes a `root:` or a file filter: `verify` is
 # not a git hook, so lefthook has no pushed files to filter with.
 #
 # The hook passes git's ref lines to `push-scope` and runs it with `--force`
@@ -141,9 +142,42 @@ verify:
                     the source (run `bun scripts/build-icons.ts` inside apps/front-end)'
                 - name: back-end typecheck
                   run: cd apps/back-end && bun run typecheck
-                - name: back-end lint
-                  tags: [back-end]
-                  run: cd apps/back-end && bunx eslint . --max-warnings 0
+                # In turn: back-end lint ends well before front-end lint, which sets
+                # this stage's length, and the scans then use the memory it held.
+                - name: back-end lint, then scans
+                  group:
+                    piped: true
+                    jobs:
+                      - name: back-end lint
+                        tags: [back-end]
+                        run: cd apps/back-end && bunx eslint . --max-warnings 0
+                      - name: scans
+                        group:
+                          parallel: true
+                          jobs:
+                            # One scan for the three trees that share a ruleset: each run spends
+                            # about 18 s loading rules whatever it scans. Semgrep still reads
+                            # `apps/back-end/.semgrepignore` from here. It also scans untracked
+                            # files that git does not ignore; the lint probes are ignored.
+                            - name: sast
+                              tags: [back-end]
+                              run:
+                                mise exec -- semgrep scan --config=p/typescript
+                                --config=p/secrets --config=p/nodejs --error --metrics=off
+                                apps/back-end packages/shared scripts
+                              fail_text: 'semgrep findings, or tools not installed (mise install)'
+                            - name: front-end sast
+                              tags: [front-end]
+                              run:
+                                cd apps/front-end && mise exec -- semgrep scan
+                                --config=p/typescript --config=p/secrets --config=p/react
+                                --config=p/nextjs --error --metrics=off
+                              fail_text: 'semgrep findings, or tools not installed (mise install)'
+                            # Part of the front-end's `lint` script, which CI runs; the lint job
+                            # calls ESLint alone.
+                            - name: front-end css audit
+                              tags: [front-end]
+                              run: cd apps/front-end && bun run audit:css
                 - name: back-end format
                   run: cd apps/back-end && bun run format:check
                 - name: shared typecheck
@@ -202,10 +236,11 @@ verify:
                     'a dependency resolves to several versions that could be collapsed
                     into one (run `bun dedupe`)'
                 - name: dependency-parity
-                  run: bun scripts/check-dependency-parity.mjs
+                  run: bun run check:deps
                   fail_text:
                     'a package declared with different specifiers in two manifests
-                    (align them, then `bun install` at the root)'
+                    (align them, then `bun install` at the root), or a root override
+                    nothing needs any more (remove it)'
                 - name: workflows
                   run: mise exec -- actionlint
                   fail_text: 'workflow errors, or tools not installed (mise install)'
@@ -214,36 +249,19 @@ verify:
                 - name: workflow security
                   run: mise exec -- zizmor --offline --no-progress .github/workflows
                   fail_text: 'workflow security findings, or tools not installed (mise install)'
-          - name: scans
+          # One suite at a time, with nothing beside it: both assert on elapsed time.
+          - name: tests
             group:
-              parallel: true
+              piped: true
               jobs:
-                # One scan for the three trees that share a ruleset: each run spends
-                # about 18 s loading rules whatever it scans. Semgrep still reads
-                # `apps/back-end/.semgrepignore` from here. It also scans untracked
-                # files that git does not ignore; the lint probes are ignored.
-                - name: sast
+                - name: front-end test
+                  tags: [front-end]
+                  run: cd apps/front-end && bun run test
+                # The cheap tier only: the database tiers are `bun run test:all` by
+                # hand, or the `tests` CI job.
+                - name: test
                   tags: [back-end]
-                  run: mise exec -- semgrep scan --config=p/typescript
-                    --config=p/secrets --config=p/nodejs --error --metrics=off
-                    apps/back-end packages/shared scripts
-                  fail_text: 'semgrep findings, or tools not installed (mise install)'
-                - name: front-end sast
-                  tags: [front-end]
-                  run: cd apps/front-end && mise exec -- semgrep scan
-                    --config=p/typescript --config=p/secrets --config=p/react
-                    --config=p/nextjs --error --metrics=off
-                  fail_text: 'semgrep findings, or tools not installed (mise install)'
-                # Part of the front-end's `lint` script, which CI runs; the lint job
-                # calls ESLint alone.
-                - name: front-end css audit
-                  tags: [front-end]
-                  run: cd apps/front-end && bun run audit:css
-          # The cheap tier only: the database tiers are `bun run test:all` by hand, or
-          # the `tests` CI job.
-          - name: test
-            tags: [back-end]
-            run: cd apps/back-end && bun run test
+                  run: cd apps/back-end && bun run test
 
 fix:
   # Sequential: the pairs rewrite the same files.

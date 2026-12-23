@@ -181,10 +181,10 @@ describe('a run is only entitled to claim the report when it produced one', () =
   });
 });
 
-describe("CI's tier order ends with a report the gate accepts", () => {
+describe('running every tier in one checkout ends with a report the gate accepts', () => {
   test('coverage run, then two plain runs, then the gate', async () => {
-    // The exact sequence of `.github/workflows/ci.yml`'s `tests` job. The gate
-    // ran last and failed on every run of it.
+    // `test:all` in one checkout, then the gate: the later tiers must not
+    // claim the report.
     const dir = coverageDir();
     const report = writeReport(dir);
 

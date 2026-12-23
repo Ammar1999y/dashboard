@@ -21,8 +21,10 @@ test.each([
     `${SVG_OPEN}<polygon points="${'1,2 '.repeat(COMMANDS)}"/></svg>`,
   ],
 ])('optimising %s takes linear time', (_label, svg) => {
-  const started = performance.now();
+  // CPU time, not elapsed: other processes on a busy machine stretch the latter.
+  const started = process.cpuUsage();
   optimizeSvgServer(svg);
-  // Measured 0.3–0.7 s patched; unpatched, minutes.
-  expect(performance.now() - started).toBeLessThan(3000);
+  const { user, system } = process.cpuUsage(started);
+  // Patched, under a second; unpatched, minutes.
+  expect((user + system) / 1000).toBeLessThan(3000);
 });

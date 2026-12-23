@@ -40,8 +40,9 @@ Each app's own `package.json` lists its full script set (`test:all`, `smoke`,
 `lefthook.yml` and run each job inside the workspace it names; `bun run verify`
 inside `apps/back-end` runs the whole pre-push set by hand. The pre-push hook
 itself (`scripts/push-scope.mjs`) leaves out what the pushed commits cannot
-affect: the other app's slow jobs, or every check but the secret scan and the
-document references for a push of root prose alone. `bun run verify:push` at
+affect: the other app's slow jobs, both apps' for a push of workflows or this
+file alone, or every check but the secret scan and the document references for
+a push of root prose alone. `bun run verify:push` at
 the root runs that hook's choice for what the branch is about to push, without
 pushing. After pulling a change to `scripts/install-git-hooks.mjs`, run
 `bun run prepare`: the installed hooks carry its patches.
@@ -300,7 +301,14 @@ workspace already declares, install it with that workspace's specifier —
 Bun catalogs will replace the script once Renovate can update them; the
 script's header says when and how.
 
-The root `overrides` force `katex` past the releases `@platejs/math` and
+The root `overrides` force a version on packages that ask for an older one, for
+a published advisory. `check:deps` also runs `scripts/check-overrides.mjs`,
+which fails once no installed package needs an entry any more and says what to
+remove. `domutils`, `parse5`, `domhandler`, `dom-serializer` and
+`parse5-htmlparser2-tree-adapter` are one set, for `juice` (pasting into the
+editor) and `svgo`; `patches/domutils-README.md` has their reasons.
+
+The `overrides` force `katex` past the releases `@platejs/math` and
 `micromark-extension-math` ask for, which GHSA-238p-pmpm-9mq7 affects.
 `apps/front-end/scripts/build-editor-css.ts` fails the build once Plate pins
 another release. Drop the override only when, without it, `bun why katex` shows

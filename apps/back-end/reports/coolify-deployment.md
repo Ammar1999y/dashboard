@@ -105,7 +105,8 @@ Owner decisions and checks nothing in the repository can settle.
   - Two boot smoke tests (development and production posture).
 
   The `image` job builds `apps/back-end/Dockerfile` from the repository root,
-  as Coolify does, and asserts the runtime UID is 1000. A binding exported
+  as Coolify does, and asserts the runtime UID is 1000; `front-end-image` does
+  the same for `apps/front-end/Dockerfile` and fetches a page from it. A binding exported
   under `modules/` but missing from `BINDINGS` fails
   `tests/unit/bindings.test.ts`.
 
@@ -2183,8 +2184,8 @@ email = email`, and the same for `roles` (`role_name`, `description`), `files`
 
 - [ ] The open decisions at the top are decided and recorded, the first
       administrator's creation included.
-- [ ] Release committed, pushed, CI green (`verify`, `image`, `tests`, and the
-      Security workflow).
+- [ ] Release committed, pushed, CI green (`verify`, `image`, `binary`,
+      `front-end`, `front-end-image`, `tests`, and the Security workflow).
 - [ ] `bun run db:migrate` completed against the production database before the
       first container started (§1).
 - [ ] PostgreSQL image variant chosen before any data, and the variant,

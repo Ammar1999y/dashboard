@@ -24,7 +24,8 @@
  * - every path inert (list below): only `secrets` and `doc-references` run;
  * - no path outside `apps/back-end`: the `front-end` jobs are left out, and the
  *   reverse for `back-end`. A path in neither app (`packages/shared`, the
- *   lockfile, a root config) keeps both.
+ *   lockfile, a root config) keeps both, unless only root checks read it
+ *   (`ROOT_CHECKS_ONLY`).
  *
  * This picks the checks; they still read the working tree, so a push of a ref
  * other than the checked-out one is checked against the checked-out source.
@@ -54,6 +55,13 @@ export const INERT = [
   /^(?!README\.md$)[^/]+\.md$/,
   /^[^/]+\.(?:png|jpe?g|txt)$/,
 ];
+
+/**
+ * Paths read by the root format check, the workflow linters and the document
+ * references, and by no tagged job. An integration test reads `ci.yml`, but
+ * that tier runs in CI alone.
+ */
+const ROOT_CHECKS_ONLY = [/^\.github\//, /^README\.md$/];
 
 const OBJECT_ID = /^(?:[\da-f]{40}|[\da-f]{64})$/;
 const ZERO = /^0+$/;
@@ -91,10 +99,13 @@ export function excludedTags(paths) {
   if (!paths || paths.length === 0) return [];
   const read = paths.filter((file) => !INERT.some((rule) => rule.test(file)));
   if (read.length === 0) return ['checks'];
+  const source = read.filter(
+    (file) => !ROOT_CHECKS_ONLY.some((rule) => rule.test(file))
+  );
   const tags = [];
-  if (read.every((file) => file.startsWith('apps/back-end/')))
+  if (source.every((file) => file.startsWith('apps/back-end/')))
     tags.push('front-end');
-  if (read.every((file) => file.startsWith('apps/front-end/')))
+  if (source.every((file) => file.startsWith('apps/front-end/')))
     tags.push('back-end');
   return tags;
 }

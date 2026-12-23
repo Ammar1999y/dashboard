@@ -12,6 +12,7 @@ const offered = z.object({
   canVerifyEmail: z.boolean(),
   canVerifyPhone: z.boolean(),
   accountTabs: z.array(z.string()),
+  menu: z.array(z.string()),
   served: z.record(z.string(), z.number()),
 });
 
@@ -55,12 +56,13 @@ describe('a deployment with two-factor and OTP switched off', () => {
 });
 
 describe('the deployment the other tests run on', () => {
+  const result = load({
+    NEXT_PUBLIC_ENABLED_2FA_METHODS: 'totp,otp,backup_code,passkey',
+    NEXT_PUBLIC_ENABLED_2FA_OTP_CHANNELS: 'email,sms',
+    NEXT_PUBLIC_ENABLED_OTP_CHANNELS: 'email,sms',
+  });
+
   test('offers the second-factor tab and the code routes', () => {
-    const result = load({
-      NEXT_PUBLIC_ENABLED_2FA_METHODS: 'totp,otp,backup_code,passkey',
-      NEXT_PUBLIC_ENABLED_2FA_OTP_CHANNELS: 'email,sms',
-      NEXT_PUBLIC_ENABLED_OTP_CHANNELS: 'email,sms',
-    });
     expect(result.accountTabs).toEqual([
       'profile',
       'password',
@@ -69,5 +71,16 @@ describe('the deployment the other tests run on', () => {
     ]);
     expect(result.passwordless).toBe(true);
     expect(result.served.twoFactorMethods).toBe(401);
+  });
+
+  // `nav.test.ts` covers a build without the mocks; the child has them on.
+  test('offers the settings page in a mock build, in its menu place', () => {
+    expect(result.menu).toEqual([
+      '/dash',
+      '/dash/media',
+      '/dash/settings',
+      '/dash/users',
+      '/dash/permissions',
+    ]);
   });
 });

@@ -120,7 +120,10 @@ interface Outcome {
   output: string;
 }
 
-/** Spawns `bun server.ts`, kills it if it ever listens, and returns its output. */
+/**
+ * Spawns `bun server.ts` and returns its output once it exits. A boot expected
+ * to listen is killed as soon as it says it did, any other at the timeout.
+ */
 async function bootWith(
   env: Record<string, string>,
   options: { expectListen?: boolean } = {}
@@ -132,20 +135,29 @@ async function bootWith(
     stderr: 'pipe',
   });
 
+  const listening = Promise.withResolvers<void>();
   const collected = Promise.all([
-    new Response(child.stdout).text(),
+    (async () => {
+      const decoder = new TextDecoder();
+      let text = '';
+      for await (const chunk of child.stdout) {
+        text += decoder.decode(chunk, { stream: true });
+        if (text.includes('server started')) listening.resolve();
+      }
+      return text;
+    })(),
     new Response(child.stderr).text(),
   ]);
 
   // A rejected boot exits on its own. A boot that is EXPECTED to reject but
   // does not would otherwise hang the suite on a listening server, so the wait
   // is bounded and the process is killed either way.
-  const timedOut = Symbol('boot-timeout');
-  const raced = await Promise.race([
+  await Promise.race([
     child.exited,
-    Bun.sleep(options.expectListen ? 20_000 : 30_000).then(() => timedOut),
+    Bun.sleep(options.expectListen ? 20_000 : 30_000),
+    ...(options.expectListen ? [listening.promise] : []),
   ]);
-  if (raced === timedOut) child.kill();
+  if (child.exitCode === null) child.kill();
 
   const [stdout, stderr] = await collected;
   const exitCode = await child.exited;

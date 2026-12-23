@@ -9,7 +9,7 @@ import { DocxKit } from '@/components/editor/plugins/docx-kit';
 // The checks for the patches in `patches/`, which an update to a patched
 // package silently drops.
 
-describe('pasting MathML into the editor', () => {
+describe('pasting HTML into the editor', () => {
   // jsdom's MathML elements have neither `style` nor `dataset`, as in Chrome
   // before 109.
   const { window } = new JSDOM();
@@ -23,8 +23,8 @@ describe('pasting MathML into the editor', () => {
       Reflect.set(globalThis, name, saved[index]);
   });
 
-  /** The text a paste leaves, through the same `insertData` a real one takes. */
-  const paste = (html: string, rtf = '') => {
+  /** The editor after a paste, through the same `insertData` a real one takes. */
+  const pasted = (html: string, rtf = '') => {
     const editor = createSlateEditor({
       plugins: [...createBaseEditorKit(), ...DocxKit],
       value: [{ type: 'p', children: [{ text: '' }] }],
@@ -36,8 +36,10 @@ describe('pasting MathML into the editor', () => {
         ({ 'text/html': html, 'text/rtf': rtf })[type] ?? '',
     };
     editor.tf.insertData(clipboard as unknown as DataTransfer);
-    return NodeApi.string(editor);
+    return editor;
   };
+  const paste = (html: string, rtf?: string) =>
+    NodeApi.string(pasted(html, rtf));
 
   test('the engine under test lacks what the patches guard', () => {
     const math = window.document.createElementNS(
@@ -64,6 +66,20 @@ describe('pasting MathML into the editor', () => {
     ['<p class="MsoNormal"><math><mi style="color:red">x</mi></math></p>', 'x'],
   ])('%s keeps its text', (html, text) => {
     expect(paste(html)).toBe(text);
+  });
+
+  test('a stylesheet in the paste reaches the text it selects', () => {
+    // Through juice, whose selector engine needs the domutils patch.
+    const editor = pasted(
+      '<style><!-- p.MsoNormal > span {color:red} --></style>' +
+        '<p class="MsoNormal"><span>x</span> y</p>'
+    );
+    expect(
+      [...NodeApi.texts(editor)].map(([node]) => [node.text, node.color])
+    ).toEqual([
+      ['x', 'red'],
+      [' y', undefined],
+    ]);
   });
 
   test('a styled formula pasted from Word keeps its text', () => {

@@ -20,19 +20,24 @@
     "typecheck": "bun run --filter '*' typecheck",
     "lint": "bun run lint:root && bun run --filter '*' lint",
     "lint:root": "eslint scripts *.mjs --max-warnings 0 && bun run lint:assertions",
-    "lint:assertions": "bun lint --no-script --no-inline-config --config scripts/test-assertions.config.mjs \"apps/**/*.test.{ts,tsx,mjs}\"",
+    "lint:assertions": "bun lint --no-script --no-inline-config --config scripts/test-assertions.config.mjs \"apps/**/*.test.{ts,tsx,mjs}\" \"apps/back-end/tests/helpers/**/*.ts\"",
     "format": "bun run format:root && bun run --filter '*' format",
     "format:root": "bun fmt --no-script \"scripts/**/*.mjs\" \"*.{js,mjs,json,yml}\" README.md \".github/**/*.yml\" \"patches/**/*.md\"",
     "format:check": "bun run format:check:root && bun run --filter '*' format:check",
     "format:check:root": "bun fmt --no-script --check \"scripts/**/*.mjs\" \"*.{js,mjs,json,yml}\" README.md \".github/**/*.yml\" \"patches/**/*.md\"",
     "test": "bun run --filter @app/back-end test",
     "verify:push": "lefthook run pre-push --force",
-    "check:deps": "bun scripts/check-dependency-parity.mjs"
+    "check:deps": "bun scripts/check-dependency-parity.mjs && bun scripts/check-overrides.mjs"
   },
   "overrides": {
     "css-what": "8.1.0",
     "esbuild": "^0.28",
-    "katex": "0.19.1"
+    "katex": "0.19.1",
+    "dom-serializer": "^3.2.0",
+    "domhandler": "^6.0.1",
+    "domutils": "4.1.2",
+    "parse5": "^8.1.1",
+    "parse5-htmlparser2-tree-adapter": "^8.0.2"
   },
   "trustedDependencies": [
     "argon2",
@@ -43,6 +48,7 @@
     "@dnd-kit/core@6.3.1": "patches/@dnd-kit%2Fcore@6.3.1.patch",
     "@platejs/basic-nodes@53.0.0": "patches/@platejs%2Fbasic-nodes@53.0.0.patch",
     "@platejs/core@53.5.8": "patches/@platejs%2Fcore@53.5.8.patch",
+    "domutils@4.1.2": "patches/domutils@4.1.2.patch",
     "mdast-util-gfm-autolink-literal@2.1.2": "patches/mdast-util-gfm-autolink-literal@2.1.2.patch",
     "svgo@4.1.0": "patches/svgo@4.1.0.patch"
   },

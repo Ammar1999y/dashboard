@@ -12,6 +12,8 @@ const { api } = await import('@/mocks/lib/http');
 const { PASSWORDLESS_AVAILABLE, canVerifyContact } =
   await import('@/components/dash/auth/features');
 const { ACCOUNT_TABS } = await import('@/components/dash/account/tabs');
+const { dashboardNav } = await import('@/components/dash/layout/nav-data');
+const { offeredNavItems } = await import('@/components/dash/nav/utils');
 const { TWO_FACTOR_ENABLED } =
   await import('@app/shared/validation/two-factor');
 const { OTP_ENABLED } = await import('@app/shared/validation/otp');
@@ -47,6 +49,7 @@ console.log(
     canVerifyEmail: canVerifyContact('email'),
     canVerifyPhone: canVerifyContact('phone'),
     accountTabs: ACCOUNT_TABS.map(({ id }) => id),
+    menu: offeredNavItems(dashboardNav).map(({ path }) => path),
     served,
   })
 );

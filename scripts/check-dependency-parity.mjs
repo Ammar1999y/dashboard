@@ -40,9 +40,8 @@
  *   3. `bun install` at the root, then `bun install --frozen-lockfile`, to
  *      confirm the lockfile records the catalog and its resolutions;
  *   4. wait for one Renovate PR that bumps a catalog entry, as the proof;
- *   5. delete this file and its call sites: `check:deps` in the root
- *      package.json, the `dependency parity` jobs in `lefthook.yml`, the step
- *      in `.github/workflows/ci.yml`, and the paragraph in README.md.
+ *   5. delete this file, its half of `check:deps` in the root package.json
+ *      (`check-overrides.mjs` stays) and its paragraph in README.md.
  *
  * Plain `.mjs` with no import from `node_modules`, like `require-bun.mjs`
  * beside it: it runs before, and independently of, whatever is installed.
