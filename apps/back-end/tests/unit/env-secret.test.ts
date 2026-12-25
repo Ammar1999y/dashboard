@@ -197,6 +197,24 @@ test('half of the cache-purge pair fails the boot', async () => {
   expect(result.message).toContain('CLOUDFLARE_CACHE_PURGE_TOKEN');
 }, 30_000);
 
+test.each([
+  ['R2_SECRET_ACCESS_KEY', { R2_SECRET_ACCESS_KEY: 'r2-secret-key\n' }],
+  ['R2_ACCESS_KEY_ID', { R2_ACCESS_KEY_ID: ' r2-access-key' }],
+  [
+    'CLOUDFLARE_CACHE_PURGE_TOKEN',
+    { CLOUDFLARE_ZONE_ID: 'zone', CLOUDFLARE_CACHE_PURGE_TOKEN: 'r2-purge ' },
+  ],
+])(
+  'whitespace around %s is refused by name, without the value',
+  async (variable, env) => {
+    const result = await run({ BETTER_AUTH_SECRET: VALID, ...env });
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain(`${variable} has leading or trailing`);
+    expect(result.message).not.toMatch(/r2-(secret|access|purge)/);
+  },
+  30_000
+);
+
 test('one bucket under both names is refused: a publish would delete its only object', async () => {
   const result = await run({
     BETTER_AUTH_SECRET: VALID,

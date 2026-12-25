@@ -121,7 +121,7 @@ const ColumnDragHandle = React.memo(function ColumnDragHandle() {
         </Button>
       </TooltipTrigger>
 
-      <TooltipContent>اسحب لتحريك العامود</TooltipContent>
+      <TooltipContent>اسحب لتحريك العمود</TooltipContent>
     </Tooltip>
   );
 });

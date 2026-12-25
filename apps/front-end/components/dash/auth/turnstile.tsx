@@ -9,9 +9,15 @@ import { Turnstile as _Turnstile } from '@marsidev/react-turnstile';
 import { useTheme } from 'next-themes';
 import { useFormContext, useFormState } from 'react-hook-form';
 import { toast } from 'sonner';
-import { MSG_BROWSER_UNSUPPORTED } from '@/constants/messages';
+import {
+  MSG_BROWSER_UNSUPPORTED,
+  MSG_CAPTCHA_FAILED,
+  MSG_RETRY,
+} from '@/constants/messages';
 import { takeSentCaptcha } from '@/lib/auth/captcha';
 
+import { Button } from '@/components/ui/button';
+import { Notice } from '@/components/ui/notice';
 import { useFormErrors } from '@/components/form/store';
 
 const Turnstile = memo(_Turnstile);
@@ -27,6 +33,11 @@ const SITE_KEY =
 /** Unloaded this long, the script is fetched again. */
 const LOAD_RETRY_MS = 8000;
 const RELOAD_DELAY_MS = 500;
+/**
+ * A lost connection mends in a reload or two. A browser Cloudflare refuses
+ * fails every one, so the failure after these is told to the user.
+ */
+const MAX_SILENT_RELOADS = 2;
 
 const onUnsupported = () =>
   toast.error(MSG_BROWSER_UNSUPPORTED, { duration: 20_000 });
@@ -76,6 +87,9 @@ const TurnstileWidget = memo(() => {
   // Flipping it remounts the widget with a freshly fetched script.
   const [reloading, setReloading] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  // Since the last token, or the user's own retry.
+  const failures = useRef(0);
+  const [failed, setFailed] = useState(false);
   const { setValue } = useFormContext<CaptchaFields>();
 
   useEffect(() => {
@@ -97,19 +111,46 @@ const TurnstileWidget = memo(() => {
   }, [setValue]);
   useOnTokenSpent(renewToken);
 
+  const onFailure = useCallback(() => {
+    failures.current += 1;
+    if (failures.current > MAX_SILENT_RELOADS) setFailed(true);
+    else setReloading(true);
+  }, []);
+  const retry = useCallback(() => {
+    failures.current = 0;
+    setFailed(false);
+    setLoaded(false);
+    setReloading(true);
+  }, []);
+
   useEffect(() => {
-    if (loaded) return;
-    const interval = setInterval(() => setReloading(true), LOAD_RETRY_MS);
+    if (loaded || failed) return;
+    const interval = setInterval(onFailure, LOAD_RETRY_MS);
     return () => clearInterval(interval);
-  }, [loaded]);
+  }, [loaded, failed, onFailure]);
 
   const onSuccess = useCallback(
-    (token: string) => setValue('captcha', token),
+    (token: string) => {
+      failures.current = 0;
+      setValue('captcha', token);
+    },
     [setValue]
   );
   const resetWidget = useCallback(() => ref.current?.reset(), []);
-  const onError = useCallback(() => setReloading(true), []);
   const onWidgetLoad = useCallback(() => setLoaded(true), []);
+
+  if (failed)
+    return (
+      <Notice
+        role='alert'
+        className='flex items-center justify-between gap-3 py-2'
+      >
+        {MSG_CAPTCHA_FAILED}
+        <Button type='button' variant='outline' onClick={retry}>
+          {MSG_RETRY}
+        </Button>
+      </Notice>
+    );
 
   return (
     <Turnstile
@@ -118,7 +159,7 @@ const TurnstileWidget = memo(() => {
       siteKey={SITE_KEY}
       scriptOptions={SCRIPT_OPTIONS}
       options={options}
-      onError={onError}
+      onError={onFailure}
       onExpire={resetWidget}
       onTimeout={resetWidget}
       onSuccess={onSuccess}

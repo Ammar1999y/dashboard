@@ -69,6 +69,7 @@ const TabButton = memo(({ tab, index }: { tab: TabConfig; index: number }) => {
         isActive ? 'text-foreground' : 'text-muted-foreground'
       )}
       type='button'
+      aria-current={isActive ? 'true' : undefined}
     >
       {!isActive && <MainTabsAnimatedBackground tab={tab.id} />}
 

@@ -59,8 +59,8 @@ const DataTablePagination = memo(({ pageCount }: { pageCount: number }) => {
   const handleNext = useCallback(() => goTo(currentPage + 1), [currentPage]);
 
   return (
-    <div className='flex items-center justify-between gap-3 px-2 py-1'>
-      <div className='flex items-center gap-2'>
+    <div className='flex items-center justify-between gap-3 px-2 py-1 max-md:flex-col max-md:px-0'>
+      <div className='flex items-center gap-2 max-md:gap-0.5'>
         <Button
           size='icon'
           variant='ghost'
@@ -103,7 +103,8 @@ const DataTablePagination = memo(({ pageCount }: { pageCount: number }) => {
 
       <Select value={String(perPage)} onValueChange={handlePageSizeChange}>
         <SelectTrigger className='!h-9 w-32 border-border'>
-          <SelectValue />
+          {/* Spelled out: a page size from the URL need not be an option. */}
+          <SelectValue>{perPage} / صفحة</SelectValue>
         </SelectTrigger>
         <SelectContent>
           {PAGE_SIZE_OPTIONS.map((option) => (

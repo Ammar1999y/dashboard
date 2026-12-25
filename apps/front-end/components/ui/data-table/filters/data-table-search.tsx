@@ -67,7 +67,8 @@ const DataTableSearch = memo(() => {
         dir='auto'
         onCompositionStart={draft.compositionStart}
         onCompositionEnd={handleCompositionEnd}
-        placeholder='...البحث السريع'
+        aria-label='البحث السريع'
+        placeholder='البحث السريع...'
         className='!h-9 border-0 bg-transparent placeholder:!text-right ltr:pr-8 rtl:pl-8'
       />
     </div>

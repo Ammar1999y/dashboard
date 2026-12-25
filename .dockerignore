@@ -19,7 +19,9 @@
 
 # The runtime stage copies whole workspaces, so anything not excluded here ships
 # to production. Prose first:
-**/reports
+# By place, never by name: `**/reports` would also drop a `modules/reports` or a
+# reports page from the build.
+apps/*/reports
 **/docs
 **/TODO.md
 **/i18n-db.txt
@@ -31,7 +33,7 @@ apps/back-end/**/*.md
 #
 # `tsconfig.json` includes `**/*.ts`, so the `verify` stage's `bun check`
 # would type-check these too; the image needs only what it ships to check, and
-# CI's `bun run lint` type-checks the suite on every push regardless. Nothing
-# outside `tests/` may import from it, or the verify stage's `bun run build`
-# fails on a missing module.
+# the pre-push hook's typecheck covers the suite. Nothing outside `tests/` may
+# import from it, or the verify stage's `bun run build` fails on a missing
+# module.
 **/tests

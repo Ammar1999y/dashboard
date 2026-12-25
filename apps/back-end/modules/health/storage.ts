@@ -4,7 +4,8 @@
  * or schema passes the health check and serves a silently degraded limiter.
  *
  * - **Cheap (default), safe to poll.** Opens the store and reads back its
- *   PRAGMAs, and runs a bounded `SELECT 1` against PostgreSQL.
+ *   PRAGMAs, runs a bounded `SELECT 1` against PostgreSQL, and fails while
+ *   the database lacks a migration of this release.
  * - **Deep (`?deep=1`).** Adds `quick_check` and a real write probe, which take
  *   a write lock and must not contend with the limiter on every poll.
  *
@@ -19,12 +20,9 @@
  * container layer just as happily. Only surviving a redeploy proves that.
  *
  * With `RATE_LIMIT=off` no SQLite store exists: both probes check PostgreSQL
- * only.
+ * and its migrations only.
  */
-import type { storageReadySchema } from '@app/shared/responses/health';
-import type * as z from 'zod';
-
-import { applicationPoolUsable, pingDatabase } from '@/db';
+import type { Checks } from './shared';
 
 import { getStorageHealth } from '@app/shared/api/health';
 import { HTTP_STATUS } from '@app/shared/http-status';
@@ -33,7 +31,6 @@ import { MAINTENANCE_TOKEN_HEADER } from '@app/shared/validation/health';
 
 import { RATE_LIMIT_ENABLED } from '@/lib/env.server';
 import { bind } from '@/lib/http/binding';
-import { maintenanceTokenMatches } from '@/lib/maintenance/token';
 import {
   admitWindow,
   getRateLimitStore,
@@ -48,27 +45,11 @@ import {
 
 import { errorClassOf, logLine } from '@/utils/log';
 
+import { databaseChecks, requireMaintenanceToken } from './shared';
+
 const PROBE_KEY = 'health:write-probe';
 
-async function postgresReachable(): Promise<boolean> {
-  try {
-    if (!(await pingDatabase())) return false;
-  } catch (error) {
-    // Driver errors can include connection details, so log only their class.
-    logLine('error', {
-      msg: 'health.postgres unreachable',
-      errorClass: errorClassOf(error),
-    });
-    return false;
-  }
-  // A reachable server is not enough: a wedged application pool fails every
-  // request while the probe's own pool answers, and only a restart clears it.
-  if (await applicationPoolUsable()) return true;
-  logLine('error', { msg: 'health.postgres applicationPoolUnusable' });
-  return false;
-}
-
-function readiness(checks: z.input<typeof storageReadySchema>['checks']) {
+function readiness(checks: Checks) {
   return Object.values(checks).every(Boolean)
     ? { raw: { status: 'ok' as const, checks } }
     : {
@@ -79,13 +60,7 @@ function readiness(checks: z.input<typeof storageReadySchema>['checks']) {
 
 export const storageHealthBinding = bind(getStorageHealth, {
   preAuthIpLimit: false,
-  credential: (headers) =>
-    maintenanceTokenMatches(headers.get(MAINTENANCE_TOKEN_HEADER))
-      ? undefined
-      : {
-          raw: { status: 'unauthorized' as const },
-          status: HTTP_STATUS.UNAUTHORIZED,
-        },
+  credential: requireMaintenanceToken,
   failure: MSG_INTERNAL_ERROR,
   detail: {
     summary: 'Check storage readiness',
@@ -102,13 +77,12 @@ export const storageHealthBinding = bind(getStorageHealth, {
   },
   handler: async ({ query }) => {
     try {
-      if (!RATE_LIMIT_ENABLED)
-        return readiness({ postgres: await postgresReachable() });
+      if (!RATE_LIMIT_ENABLED) return readiness(await databaseChecks());
 
       const store = getRateLimitStore();
       const pragmas = describeDatabase(store.db);
 
-      const checks: z.input<typeof storageReadySchema>['checks'] = {
+      const checks: Checks = {
         journalModeWal: String(pragmas.journalMode).toLowerCase() === 'wal',
         schemaVersion:
           Number(pragmas.userVersion) === RATE_LIMIT_SCHEMA_VERSION,
@@ -121,7 +95,7 @@ export const storageHealthBinding = bind(getStorageHealth, {
         synchronousNormal:
           Number(pragmas.synchronous) ===
           SYNCHRONOUS_VALUE['process-crash-safe'],
-        postgres: await postgresReachable(),
+        ...(await databaseChecks()),
       };
 
       if (query.deep === '1') {

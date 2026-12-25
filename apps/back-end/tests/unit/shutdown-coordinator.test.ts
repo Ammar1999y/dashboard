@@ -48,6 +48,7 @@ function harness(
     stopSweeps?: (timeoutMs: number) => Promise<boolean>;
     drainAfterResponse?: (timeoutMs: number) => Promise<boolean>;
     closeStores?: () => Promise<void>;
+    now?: () => number;
   } = {}
 ): Harness {
   const exits: number[] = [];
@@ -96,6 +97,7 @@ function harness(
       error: (line) => {
         errors.push(line);
       },
+      now: overrides.now,
     },
     { shutdownMs: BUDGET_MS }
   );
@@ -200,8 +202,15 @@ describe('the shutdown coordinator', () => {
   test('a task that goes idle just before the forced exit still yields a clean stop', async () => {
     // The boundary the reserved-tail design got wrong: idle at 85% of the
     // budget, which a tail reserved for the store close never re-checked.
+    // The clock jumps there instead of sleeping: on a loaded machine a late
+    // wake-up ate the 15% left and turned the clean stop into a forced one.
+    const clock = { skew: 0 };
     const h = harness({
-      drainAfterResponse: taskFinishingAt(Date.now() + BUDGET_MS * 0.85),
+      now: () => Date.now() + clock.skew,
+      drainAfterResponse: async () => {
+        clock.skew = BUDGET_MS * 0.85;
+        return true;
+      },
     });
     await h.shutdown('SIGTERM');
     await h.settled();

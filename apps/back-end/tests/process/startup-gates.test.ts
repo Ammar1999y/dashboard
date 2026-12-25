@@ -404,6 +404,17 @@ describe('the production environment gate refuses a missing variable', () => {
     60_000
   );
 
+  test('a misspelt monitor switch fails the boot', async () => {
+    const outcome = await bootWith({
+      ...baseEnv(tempSqliteDir()),
+      OPERATIONS_MONITOR: 'yes',
+    });
+
+    expect(outcome.exitCode).not.toBe(0);
+    expect(outcome.output).toInclude('OPERATIONS_MONITOR must be exactly');
+    expect(outcome.output).not.toInclude('server started');
+  }, 60_000);
+
   test('the public origin is read from PUBLIC_URL only', async () => {
     // `NEXT_PUBLIC_URL` was a second accepted name; a deployment still using
     // it fails here, by name, rather than resolving some other origin.

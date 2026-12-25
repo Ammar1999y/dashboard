@@ -1,10 +1,18 @@
 import type { HandlerRequestMeta } from './contract';
 
-import { enforceIpRateLimit } from '@/lib/rate-limit';
+import { requestSessionKey } from '@/lib/auth/session/read';
+import { RATE_LIMIT_ENABLED } from '@/lib/env.server';
+import { enforceIpRateLimit, enforceRateLimit } from '@/lib/rate-limit';
 
-// Generous enough that a shared NAT egress is not punished, tight enough to cap
-// unauthenticated abuse of the session layer.
+/** One address with no session, or one session: what a surface takes a minute. */
 export const PRE_AUTH_LIMIT = 120;
+/**
+ * Every session behind one address together, a surface a minute. For an office
+ * of 150 people behind one address: 150 × 20 = 3000, each of them asking one
+ * surface every three seconds in the same minute. A session is held to its own
+ * limit first, so no fewer than 25 can spend this.
+ */
+export const SIGNED_IN_ADDRESS_LIMIT = 3000;
 const PRE_AUTH_WINDOW_S = 60;
 const PRE_AUTH_SURFACE_SEGMENTS = 2;
 const PRE_AUTH_SEGMENT_MAX = 40;
@@ -59,26 +67,47 @@ interface PreAuthLimitOptions {
    * per invented path.
    */
   scope?: string;
+  /**
+   * ⚠️ Only where the session is what the route answers to. On a public route,
+   * sign-in above all, one session would buy its holder everybody's budget.
+   */
+  signedIn?: boolean;
 }
 
 /**
- * Coarse per-IP admission, run before the handler so unauthenticated traffic
- * cannot hammer session lookup.
+ * Coarse admission, run before the handler so unauthenticated traffic cannot
+ * hammer session lookup: per address, except that a request with a session is
+ * held to `limit` by its session and counted apart from the others, so neither
+ * a colleague nor a stranger behind one address spends anybody's budget.
  *
  * Fail-closed: letting requests through on a degraded limiter store would strip
  * the protection it exists for. Takes only the request head, so it runs before
  * the body is parsed.
  */
-export function enforcePreAuthIpLimit(
-  ctx: Pick<HandlerRequestMeta, 'apiPath' | 'headers'>,
-  options: PreAuthLimitOptions = {}
+export async function enforcePreAuthIpLimit(
+  { apiPath, headers }: Pick<HandlerRequestMeta, 'apiPath' | 'headers'>,
+  {
+    limit = PRE_AUTH_LIMIT,
+    scope = preAuthScope(apiPath),
+    signedIn = false,
+  }: PreAuthLimitOptions = {}
 ): Promise<void> {
-  return enforceIpRateLimit({
-    scope: options.scope ?? preAuthScope(ctx.apiPath),
-    headers: ctx.headers,
-    limit: options.limit ?? PRE_AUTH_LIMIT,
-    window: PRE_AUTH_WINDOW_S,
-    failClosed: true,
+  if (!RATE_LIMIT_ENABLED) return;
+  const common = { window: PRE_AUTH_WINDOW_S, failClosed: true };
+  const session = signedIn ? await requestSessionKey(headers) : null;
+  if (!session) return enforceIpRateLimit({ ...common, scope, headers, limit });
+  // First, so a session past its own limit spends nothing of the address's.
+  await enforceRateLimit({
+    ...common,
+    scope: `session.${scope}`,
+    identifier: session,
+    limit,
+  });
+  await enforceIpRateLimit({
+    ...common,
+    scope: `signed-in.${scope}`,
+    headers,
+    limit: SIGNED_IN_ADDRESS_LIMIT,
   });
 }
 

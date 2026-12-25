@@ -90,7 +90,7 @@ function BreadcrumbEllipsis({
       {...props}
     >
       <Icon icon='solar:menu-dots-bold' className='size-4' />
-      <span className='sr-only'>More</span>
+      <span className='sr-only'>المزيد</span>
     </span>
   );
 }

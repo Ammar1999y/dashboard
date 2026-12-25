@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { deflateSync } from 'node:zlib';
 import type { TiffPage } from './tiff-fixtures';
 
@@ -785,11 +785,41 @@ describe('checks the structure before the decoder runs', () => {
   test('refuses a Deflate bomb without inflating it whole', async () => {
     // 256 MiB of zeros in about 250 KiB, for a strip of 256 bytes.
     const bomb = new Uint8Array(deflateSync(new Uint8Array(256 * 2 ** 20)));
-    const started = performance.now();
-    expect(
-      await refusal({ ...grey, samples: [], compression: 8, chunks: [bomb] })
-    ).toBe('unreadable');
-    expect(performance.now() - started).toBeLessThan(200);
+    const sound = new Uint8Array(deflateSync(new Uint8Array(256)));
+    const utif = await import('utif2');
+    const decoder = spyOn(utif, 'decodeImage');
+    let inflated = 0;
+    const Inflate = globalThis.DecompressionStream;
+    globalThis.DecompressionStream = class {
+      readonly writable;
+      readonly readable;
+      constructor(format: CompressionFormat) {
+        const { readable, writable } = new Inflate(format);
+        this.writable = writable;
+        this.readable = readable.pipeThrough(
+          new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, controller) {
+              inflated += chunk.byteLength;
+              controller.enqueue(chunk);
+            },
+          })
+        );
+      }
+    } as unknown as typeof DecompressionStream;
+    try {
+      expect(
+        await refusal({ ...grey, samples: [], compression: 8, chunks: [bomb] })
+      ).toBe('unreadable');
+      expect(decoder).not.toHaveBeenCalled();
+      await decode([{ ...grey, compression: 8, chunks: [sound] }]);
+      expect(decoder).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.DecompressionStream = Inflate;
+      decoder.mockRestore();
+    }
+    // A few blocks of the stream, of its 256 MiB.
+    expect(inflated).toBeGreaterThan(256);
+    expect(inflated).toBeLessThan(2 ** 20);
   });
 
   test('refuses Deflate data that would leave its strip short or overflow the page', async () => {
@@ -854,10 +884,14 @@ describe('checks the structure before the decoder runs', () => {
         },
       ])
     );
-    const started = performance.now();
-    expect(await failure(readTiff(file))).toBe('unreadable');
-    // Reading the five million depths took tens of milliseconds and as many MiB.
-    expect(performance.now() - started).toBeLessThan(10);
+    const reads = spyOn(DataView.prototype, 'getUint16');
+    try {
+      expect(await failure(readTiff(file))).toBe('unreadable');
+      expect(reads.mock.calls.length).toBeGreaterThan(0);
+      expect(reads.mock.calls.length).toBeLessThan(100);
+    } finally {
+      reads.mockRestore();
+    }
     expect(
       await refusal({ ...grey, tags: [{ tag: 277, type: SHORT, values: [0] }] })
     ).toBe('unreadable');

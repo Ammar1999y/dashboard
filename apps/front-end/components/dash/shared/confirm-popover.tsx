@@ -53,7 +53,9 @@ export function ConfirmPopover({
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       {triggerLabel ? (
-        <LabelTooltip label={triggerLabel}>{opener}</LabelTooltip>
+        <LabelTooltip label={triggerLabel} suppressed={open}>
+          {opener}
+        </LabelTooltip>
       ) : (
         opener
       )}

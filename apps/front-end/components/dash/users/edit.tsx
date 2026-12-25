@@ -24,7 +24,7 @@ import { LoadingState } from '@/components/ui/loading-state';
 import { Form } from '@/components/form/form';
 
 import { accountPath } from '../auth/paths';
-import { samePermissions } from '../permission-matrix/matrix';
+import { samePermissions, wholeMatrix } from '../permission-matrix/matrix';
 import {
   cachedRoleMatrix,
   cacheRoleUsersCount,
@@ -33,6 +33,7 @@ import {
 import { ForbiddenState, useResourceAccess } from '../shared/access';
 import { EditRecord } from '../shared/edit-record';
 import { FormHeader } from '../shared/form-header';
+import { UnsavedGuard } from '../shared/unsaved-guard';
 import { useEntityMutations } from '../shared/use-entity-mutations';
 import { userEntity } from './entity';
 import { UserFields } from './fields';
@@ -71,11 +72,19 @@ const UserEditPage = memo(({ record }: { record: UserDetail }) => {
 
 UserEditPage.displayName = 'UserEditPage';
 
+const initialValues = (record: UserDetail) => {
+  const values = toUserForm(record);
+  return {
+    ...values,
+    permissions: values.permissions && wholeMatrix(values.permissions),
+  };
+};
+
 const UserEditForm = memo(({ record }: { record: UserDetail }) => {
   const queryClient = useQueryClient();
   const methods = useForm<UpdateUserInput, unknown, UpdateUserOutput>({
     resolver: zodResolver(adminUpdateUserBodySchema),
-    defaultValues: toUserForm(record),
+    defaultValues: initialValues(record),
   });
   const { update } = useEntityMutations<UserClient>(userEntity);
   const verification = useMemo(
@@ -174,6 +183,7 @@ const UserEditForm = memo(({ record }: { record: UserDetail }) => {
 
   return (
     <Form methods={methods} onSubmit={onSubmit}>
+      <UnsavedGuard />
       <FormHeader title='تعديل المستخدم' cancelHref={userEntity.route} />
       <UserFields
         isEdit

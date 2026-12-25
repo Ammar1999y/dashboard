@@ -242,10 +242,11 @@ describe('the migration gate', () => {
     if (!url) throw new Error('DATABASE_URL is not set for this worker');
 
     const entries = await journalEntries();
-    const pending = entries.at(-1);
-    const edited = entries.at(-2);
-    if (!pending || !edited)
-      throw new Error('the journal needs at least two entries for this case');
+    // A baseline alone is one entry: editing it then leaves nothing pending,
+    // and the refusal must still come before the migrator.
+    const edited = entries.at(-2) ?? entries.at(-1);
+    if (!edited) throw new Error('the journal is empty');
+    const pending = entries.length > 1 ? entries.at(-1) : undefined;
 
     const hashOf = async (when: number) => {
       const [row] = await db.execute<{ hash: string }>(
@@ -254,18 +255,20 @@ describe('the migration gate', () => {
       if (!row) throw new Error(`no ledger row for ${when}`);
       return row.hash;
     };
-    const pendingHash = await hashOf(pending.when);
+    const pendingHash = pending && (await hashOf(pending.when));
     const editedHash = await hashOf(edited.when);
 
     let out = '';
     let err = '';
     let code = 0;
     try {
-      // The state the case needs: one entry not yet applied, and one applied
-      // entry whose file no longer hashes to what the ledger recorded.
-      await db.execute(
-        sql`delete from drizzle.__drizzle_migrations where created_at = ${pending.when}`
-      );
+      // The state the case needs: one applied entry whose file no longer hashes
+      // to what the ledger recorded and, where there are two, one not yet
+      // applied.
+      if (pending)
+        await db.execute(
+          sql`delete from drizzle.__drizzle_migrations where created_at = ${pending.when}`
+        );
       await db.execute(
         sql`update drizzle.__drizzle_migrations set hash = 'edited-after-it-was-applied'
               where created_at = ${edited.when}`
@@ -290,13 +293,14 @@ describe('the migration gate', () => {
         sql`update drizzle.__drizzle_migrations set hash = ${editedHash}
               where created_at = ${edited.when}`
       );
-      await db.execute(
-        sql`insert into drizzle.__drizzle_migrations (hash, created_at)
-              select ${pendingHash}, ${pending.when}
-              where not exists (
-                select 1 from drizzle.__drizzle_migrations
-                where created_at = ${pending.when})`
-      );
+      if (pending)
+        await db.execute(
+          sql`insert into drizzle.__drizzle_migrations (hash, created_at)
+                select ${pendingHash}, ${pending.when}
+                where not exists (
+                  select 1 from drizzle.__drizzle_migrations
+                  where created_at = ${pending.when})`
+        );
     }
 
     expect([code, err.includes(`${edited.tag}.sql has changed`)]).toEqual([

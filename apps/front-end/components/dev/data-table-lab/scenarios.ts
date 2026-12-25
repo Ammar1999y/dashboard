@@ -657,7 +657,7 @@ export function createScenarioGroups(
         },
         {
           title: 'show all — click view-options item',
-          run: () => click(viewOptionsItem('اظهار الكل'), '"show all" item'),
+          run: () => click(viewOptionsItem('إظهار الكل'), '"show all" item'),
         },
         {
           title: 'close view-options popover',
@@ -669,11 +669,11 @@ export function createScenarioGroups(
       title: 'Ordering',
       scenarios: [
         {
-          title: 'move name one step — header menu "الى اليسار"',
+          title: 'move name one step — header menu "إلى اليسار"',
           run: () => handlers('name').moveLeft(),
         },
         {
-          title: 'move notes to far start — header menu "الى اقصى اليمين"',
+          title: 'move notes to far start — header menu "إلى أقصى اليمين"',
           run: () => handlers('notes').moveToFarRight(),
         },
         {
@@ -1069,10 +1069,10 @@ export function createScenarioGroups(
       title: 'Persistence & lifecycle',
       scenarios: [
         {
-          title: 'reset columns — click view-options "إعادة ضبط الاعمدة"',
+          title: 'reset columns — click view-options "إعادة ضبط الأعمدة"',
           run: async () => {
             await openViewOptions();
-            click(viewOptionsItem('إعادة ضبط الاعمدة'), '"reset columns" item');
+            click(viewOptionsItem('إعادة ضبط الأعمدة'), '"reset columns" item');
           },
         },
         {

@@ -10,14 +10,16 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 import { app } from '@/app';
-import { db } from '@/db';
-import { users } from '@/db/schema';
+import { db, withTransaction } from '@/db';
+import { accounts, users } from '@/db/schema';
 
 import {
+  clearTables,
   currentDatabase,
+  holdUntilReleased,
   resetTables,
   schemaTableNames,
 } from '../helpers/database';
@@ -95,8 +97,49 @@ describe('database targeting', () => {
   });
 });
 
+/** One row in every table, its keys alone, once nothing else is asked of it. */
+const FILL_EVERY_TABLE = `do $fill$
+declare
+  one record;
+begin
+  perform set_config('session_replication_role', 'replica', true);
+  for one in
+    select conrelid::regclass as target, conname from pg_constraint
+     where contype = 'c' and connamespace = 'public'::regnamespace
+  loop
+    execute format('alter table %s drop constraint %I', one.target, one.conname);
+  end loop;
+  for one in
+    select attrelid::regclass as target, attname from pg_attribute join pg_class on pg_class.oid = attrelid
+     where relkind in ('r', 'p') and relnamespace = 'public'::regnamespace and attnum > 0
+       and attnotnull and not attisdropped and attidentity = '' and not exists (
+         select 1 from pg_index where indrelid = attrelid and indisprimary and attnum = any(indkey))
+  loop
+    execute format('alter table %s alter column %I drop not null', one.target, one.attname);
+  end loop;
+  for one in
+    select pg_class.oid::regclass as target,
+      string_agg(quote_ident(attname), ', ') as keys,
+      string_agg(case
+        when atttypid = 'uuid'::regtype then 'gen_random_uuid()'
+        when typcategory = 'E' then format('(enum_range(null::%s))[1]', atttypid::regtype)
+        when typcategory = 'D' then 'current_date'
+        when typcategory = 'B' then 'true'
+        else quote_literal('1') end, ', ') as made
+      from pg_class
+      join pg_index on indrelid = pg_class.oid and indisprimary
+      join pg_attribute on attrelid = pg_class.oid and attnum = any(indkey)
+      join pg_type on pg_type.oid = atttypid
+     where relkind in ('r', 'p') and relnamespace = 'public'::regnamespace
+     group by pg_class.oid
+  loop
+    execute format('insert into %s (%s) overriding system value values (%s)', one.target, one.keys, one.made);
+  end loop;
+end
+$fill$`;
+
 describe('table reset', () => {
-  test('truncate empties the tables and leaves the harness marker', async () => {
+  test('the reset empties the tables and leaves the harness marker', async () => {
     await seedUser();
     const before = await db.select().from(users);
     expect(before.length).toBeGreaterThan(0);
@@ -105,10 +148,116 @@ describe('table reset', () => {
     expect(await db.select().from(users)).toEqual([]);
 
     // `_harness_schema` is the ownership marker the preload's guard reads. A
-    // truncate that took it out would make the next run refuse to start.
+    // reset that took it out would make the next run refuse to start.
     const marker = await db.execute<{ count: string }>(sql`
       select count(*)::text as count from _harness_schema`);
     expect(Number(marker[0]?.count)).toBe(1);
+  });
+
+  test('every table is emptied, whatever refuses a delete on it', async () => {
+    const undone = new Error('undone');
+    const left: { filled: number; kept: string[] } = { filled: 0, kept: [] };
+    // Each table takes a row of keys alone once nothing checks it, so a table
+    // added later is filled too. The schema comes back with the rollback.
+    const run = withTransaction(async (tx) => {
+      await tx.execute(sql.raw(FILL_EVERY_TABLE));
+      const count = async () =>
+        tx.execute<{ name: string; held: boolean }>(sql`
+          select relname as name,
+            (xpath('//held/text()', query_to_xml(format('select exists(select from %I) as held', relname), false, true, '')))[1]::text::boolean as held
+          from pg_class
+          where relkind in ('r', 'p') and relnamespace = 'public'::regnamespace
+            and relname <> '_harness_schema'`);
+      const before = await count();
+      left.filled = before.filter(({ held }) => held).length;
+      expect(left.filled).toBe(before.length);
+      await tx.execute(sql`set local session_replication_role = origin`);
+      await clearTables(schemaTableNames(), { executor: tx });
+      const after = await count();
+      left.kept = after.filter(({ held }) => held).map(({ name }) => name);
+      throw undone;
+    });
+    expect(await run.catch((error: unknown) => error)).toBe(undone);
+    expect(left.filled).toBeGreaterThanOrEqual(schemaTableNames().length);
+    expect(left.kept).toEqual([]);
+  });
+
+  test('a table outside the schema goes with what it references, its counter and its trigger', async () => {
+    await db.execute(
+      sql`create table harness_probe (n serial, m int generated always as identity, user_id uuid references users)`
+    );
+    try {
+      await db.execute(
+        sql`create trigger keep before delete on harness_probe for each row execute function suppress_redundant_updates_trigger()`
+      );
+      const fill = async () => {
+        const { userId } = await seedUser();
+        return db.execute<{ n: number; m: number }>(
+          sql`insert into harness_probe (user_id) values (${userId}) returning n, m`
+        );
+      };
+      await fill();
+      expect(await fill()).toEqual([{ n: 2, m: 2 }]);
+      await resetTables();
+      expect(await db.$count(users)).toBe(0);
+      expect(await fill()).toEqual([{ n: 1, m: 1 }]);
+    } finally {
+      await db.execute(sql`drop table harness_probe`);
+    }
+  });
+
+  test('a role that may not turn the keys off truncates instead', async () => {
+    const undone = new Error('undone');
+    const left: { users: number | null } = { users: null };
+    await resetTables();
+    await seedUser();
+    // The role, and its ownership of the tables, go with the rollback.
+    const run = withTransaction(async (tx) => {
+      await tx.execute(sql`create role harness_plain`);
+      for (const name of schemaTableNames())
+        await tx.execute(
+          sql`alter table ${sql.identifier(name)} owner to harness_plain`
+        );
+      await tx.execute(sql`set local role harness_plain`);
+      await clearTables(schemaTableNames(), { executor: tx });
+      left.users = await tx.$count(users);
+      throw undone;
+    });
+    expect(await run.catch((error: unknown) => error)).toBe(undone);
+    expect(left.users).toBe(0);
+    expect(await db.$count(users)).toBe(1);
+  });
+
+  test('the triggers and keys are back at once, on the same connections', async () => {
+    await resetTables();
+    const roles = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        db.execute<{ role: string }>(
+          sql`select current_setting('session_replication_role') as role`
+        )
+      )
+    );
+    expect(new Set(roles.flat().map(({ role }) => role))).toEqual(
+      new Set(['origin'])
+    );
+  });
+
+  test('a transaction left open is waited for, then named', async () => {
+    await resetTables();
+    const held = holdUntilReleased((tx) =>
+      tx.execute(sql`lock table users in row exclusive mode`)
+    );
+    await held.acquired;
+    try {
+      const refusal = await clearTables(['users'], { waitMs: 200 }).catch(
+        (error: unknown) => error
+      );
+      expect(String(refusal)).toContain('lock table users in row exclusive');
+    } finally {
+      held.release();
+      await held.finished;
+    }
+    await clearTables(['users'], { waitMs: 200 });
   });
 });
 
@@ -126,6 +275,22 @@ describe('sign-in fixture', () => {
     // answers 503 instead of its assertion — a failure that reads as a broken
     // route rather than a broken fixture, which is why it is pinned here.
     expect(baseHeaders()['cf-connecting-ip']).toBe(TEST_IP);
+  });
+
+  test('its password is hashed cheaply, as argon2id, and signing in stores no new hash', async () => {
+    await resetTables();
+    const user = await seedUser();
+    const stored = async () => {
+      const [account] = await db
+        .select({ password: accounts.password })
+        .from(accounts)
+        .where(eq(accounts.userId, user.userId));
+      return account?.password;
+    };
+    const before = await stored();
+    expect(before).toContain(':$argon2id$v=19$m=1024,t=2,p=1$');
+    await signIn(user);
+    expect(await stored()).toBe(before);
   });
 
   test('an authenticated request reaches a real route', async () => {

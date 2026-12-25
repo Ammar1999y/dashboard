@@ -41,6 +41,21 @@ function hasSqlState(e: unknown, sqlState: string): boolean {
   );
 }
 
+/** PostgreSQL `undefined_function`. */
+export function isUndefinedFunction(e: unknown): boolean {
+  return hasSqlState(e, '42883');
+}
+
+/** PostgreSQL `undefined_table`, which a missing schema raises too. */
+export function isUndefinedTable(e: unknown): boolean {
+  return hasSqlState(e, '42P01');
+}
+
+/** PostgreSQL `insufficient_privilege`. */
+export function isInsufficientPrivilege(e: unknown): boolean {
+  return hasSqlState(e, '42501');
+}
+
 /** PostgreSQL `unique_violation`. */
 export function isUniqueViolation(e: unknown): boolean {
   return hasSqlState(e, '23505');
@@ -75,7 +90,7 @@ export function isInvalidTextEncoding(e: unknown): boolean {
  * PostgreSQL `deadlock_detected`: the transaction was aborted to break a lock
  * cycle, and a retry normally succeeds.
  */
-function isDeadlock(e: unknown): boolean {
+export function isDeadlock(e: unknown): boolean {
   return hasSqlState(e, '40P01');
 }
 
@@ -87,6 +102,34 @@ export function isLockNotAvailable(e: unknown): boolean {
 /** PostgreSQL `query_canceled`: a statement exceeded `statement_timeout`. */
 export function isStatementTimeout(e: unknown): boolean {
   return hasSqlState(e, '57014');
+}
+
+const CONNECTION_ENDED = new Set([
+  'ERR_POSTGRES_CONNECTION_CLOSED',
+  // `admin_shutdown`, `crash_shutdown`, `idle_session_timeout`.
+  '57P01',
+  '57P02',
+  '57P05',
+]);
+
+/**
+ * The connection the statement was given had ended, which says nothing of the
+ * server: the pool opens another for the next one.
+ */
+export function isConnectionEnded(e: unknown): boolean {
+  return [e, causeOf(e)].some((error) =>
+    [dbErrorField(error, 'code'), dbErrorField(error, 'errno')].some(
+      (code) => typeof code === 'string' && CONNECTION_ENDED.has(code)
+    )
+  );
+}
+
+/** PostgreSQL left a readiness question unanswered past the probe's bound. */
+export class ProbeTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`postgres did not answer the probe in time (${timeoutMs} ms)`);
+    this.name = 'ProbeTimeoutError';
+  }
 }
 
 /** No pooled connection came free within the bound `withTransaction` set. */

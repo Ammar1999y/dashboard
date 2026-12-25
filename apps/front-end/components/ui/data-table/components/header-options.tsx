@@ -76,7 +76,7 @@ const SortingOptions = memo(({ columnId }: ColumnOptionProps) => {
       {desc !== undefined && (
         <DropdownMenuItem onClick={handleClear}>
           <ClearSort className='me-2 size-4' />
-          <span>الغاء الترتيب</span>
+          <span>إلغاء الترتيب</span>
         </DropdownMenuItem>
       )}
     </>
@@ -105,7 +105,7 @@ const PinningOptions = memo(({ columnId }: ColumnOptionProps) => {
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
         <Icon icon='solar:pin-linear' className='me-2 size-4' />
-        <span>تثبيت العامود</span>
+        <span>تثبيت العمود</span>
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent>
         <DropdownMenuItem
@@ -154,24 +154,24 @@ const OrderingOptions = memo(({ columnId }: ColumnOptionProps) => {
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
         <Icon icon='lucide:move-horizontal' className='me-2 size-4' />
-        <span>تحريك العامود</span>
+        <span>تحريك العمود</span>
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent>
         <DropdownMenuItem onClick={handlePrevious} disabled={!canMovePrevious}>
           <Icon icon='solar:arrow-right-linear' className='me-2 size-4' />
-          <span>الى اليمين</span>
+          <span>إلى اليمين</span>
         </DropdownMenuItem>
         <DropdownMenuItem onClick={handleFirst} disabled={!canMovePrevious}>
           <Icon icon='lucide:chevrons-right' className='me-2 size-4' />
-          <span>الى اقصى اليمين</span>
+          <span>إلى أقصى اليمين</span>
         </DropdownMenuItem>
         <DropdownMenuItem onClick={handleNext} disabled={!canMoveNext}>
           <Icon icon='solar:arrow-left-linear' className='me-2 size-4' />
-          <span>الى اليسار</span>
+          <span>إلى اليسار</span>
         </DropdownMenuItem>
         <DropdownMenuItem onClick={handleLast} disabled={!canMoveNext}>
           <Icon icon='lucide:chevrons-left' className='me-2 size-4' />
-          <span>الى اقصى اليسار</span>
+          <span>إلى أقصى اليسار</span>
         </DropdownMenuItem>
       </DropdownMenuSubContent>
     </DropdownMenuSub>
@@ -210,7 +210,7 @@ const HideOption = memo(({ columnId }: ColumnOptionProps) => {
   return (
     <DropdownMenuItem onClick={handleHide}>
       <Icon icon='solar:eye-closed-linear' className='me-2 size-4' />
-      <span>اخفاء العامود</span>
+      <span>إخفاء العمود</span>
     </DropdownMenuItem>
   );
 });

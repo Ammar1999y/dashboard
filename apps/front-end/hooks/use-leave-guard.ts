@@ -6,6 +6,19 @@ import { useEffect } from 'react';
 import { distanceToPage } from '@/lib/dialogs';
 import { callOffRouteChange, isSamePageEntry } from '@/lib/history';
 
+let isConfirmed = false;
+
+/** The question of a guard: one per route change, however many guards are up. */
+export function askToLeave(message: string): boolean {
+  if (isConfirmed) return true;
+  isConfirmed = confirm(message);
+  // Every guard hears of the change in the same task.
+  queueMicrotask(() => {
+    isConfirmed = false;
+  });
+  return isConfirmed;
+}
+
 /** Asks `confirmLeave` before the page is left, until the returned stop. */
 export function guardRouteChanges(
   events: NextRouter['events'],
@@ -42,6 +55,6 @@ export function useLeaveGuard(active: boolean, message: string) {
 
   useEffect(() => {
     if (!active) return;
-    return guardRouteChanges(events, () => confirm(message));
+    return guardRouteChanges(events, () => askToLeave(message));
   }, [active, message, events]);
 }

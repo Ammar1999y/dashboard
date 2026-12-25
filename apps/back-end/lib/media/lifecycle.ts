@@ -193,15 +193,18 @@ export interface FileSweepCount {
 
 /** Two statements, so the stamp can use `unfiledNow()` itself. */
 async function stampUnfiled(): Promise<number> {
+  // `updated_at` stays put: `retryTransitions` reads it as a marker's age, and
+  // a file can be unfiled and in transition at once.
+  const { updatedAt } = files;
   await db
     .update(files)
-    .set({ unfiledAt: null })
+    .set({ unfiledAt: null, updatedAt })
     .where(
       sql`${files.unfiledAt} is not null and not (${files.folderId} is null and (${unreferenced()}))`
     );
   const stamped = await db
     .update(files)
-    .set({ unfiledAt: sql`now()` })
+    .set({ unfiledAt: sql`now()`, updatedAt })
     .where(and(unfiledNow(), isNull(files.unfiledAt)))
     .returning({ id: files.id });
   return stamped.length;

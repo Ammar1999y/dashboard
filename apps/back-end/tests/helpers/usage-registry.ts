@@ -76,6 +76,17 @@ export async function withSource<T>(
   }
 }
 
+/** Empties the registry for the duration of `run`: the state before any feature owned files. */
+export async function withoutSources<T>(run: () => Promise<T>): Promise<T> {
+  const registry = USAGE_SOURCES as UsageSource[];
+  const declared = registry.splice(0);
+  try {
+    return await run();
+  } finally {
+    registry.push(...declared);
+  }
+}
+
 /** Declares a purpose the way a project would, for the duration of `run`. */
 export async function withUploadPurpose<T>(
   resource: DashboardPage,

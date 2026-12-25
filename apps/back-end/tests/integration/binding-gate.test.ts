@@ -470,15 +470,22 @@ describe('HEAD on a binding GET', () => {
 });
 
 describe('the per-IP admission limit', () => {
-  let lastIp = 0;
-  /** A caller no other case has charged. */
-  const freshIp = () => `198.51.100.${++lastIp}`;
+  const callers = { next: 0 };
+  /** A caller no other case has charged, from 198.18.0.0/16: a walk may pass one /24. */
+  function freshIp(): string {
+    const index = callers.next++;
+    const subnet = Math.floor(index / 254);
+    if (subnet > 255) throw new Error('no caller address left');
+    return `198.18.${subnet}.${(index % 254) + 1}`;
+  }
 
   /** What the gate charged this caller on this path. */
-  function charged(path: string, ip: string): number {
+  function charged(path: string, ip: string, kind = ''): number {
     const row = getRateLimitStore()
       .db.prepare('select count from rate_limit where key = ?')
-      .get(`${preAuthScope(path)}:ip:${ip}`) as { count: number } | null;
+      .get(`${kind}${preAuthScope(path)}:ip:${ip}`) as {
+      count: number;
+    } | null;
     return row?.count ?? 0;
   }
 
@@ -575,12 +582,13 @@ describe('the per-IP admission limit', () => {
     }
   );
 
-  test('a signed-in caller is charged', async () => {
+  test('a signed-in caller is charged apart from strangers at the address', async () => {
     const binding = seeded(permissions ?? null);
     const ip = freshIp();
     const response = await send(binding, ip, admin().cookie);
     expect(response.status).toBe(HTTP_STATUS.OK);
-    expect(charged(binding.entry.path, ip)).toBe(1);
+    expect(charged(binding.entry.path, ip)).toBe(0);
+    expect(charged(binding.entry.path, ip, 'signed-in.')).toBe(1);
   });
 
   test('a token-bearing caller past the budget is refused 429; a cookie-less one stays 401', async () => {

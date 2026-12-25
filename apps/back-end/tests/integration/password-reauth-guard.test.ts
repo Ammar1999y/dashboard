@@ -40,6 +40,7 @@ import { PUBLIC_ORIGIN } from '@/lib/env';
 import { resetTables } from '../helpers/database';
 import { expectAuthError, expectError } from '../helpers/expect-body';
 import { sentMail, settleDelivery } from '../helpers/mailbox';
+import { payProductionPasswordCost } from '../helpers/password-cost';
 import {
   authedRequest,
   baseHeaders,
@@ -48,6 +49,8 @@ import {
   uniquePhone,
 } from '../helpers/session';
 import { resetSqliteStores } from '../helpers/sqlite';
+
+payProductionPasswordCost();
 
 beforeAll(async () => {
   await resetTables();
@@ -115,7 +118,8 @@ async function proofPurposes(userId: string): Promise<unknown[]> {
   const rows = await db
     .select({ newData: auditLogs.newData })
     .from(auditLogs)
-    .where(eq(auditLogs.userId, userId));
+    .where(eq(auditLogs.userId, userId))
+    .orderBy(auditLogs.createdAt, auditLogs.id);
   return rows
     .map((row) => (row.newData as { purpose?: unknown } | null)?.purpose)
     .filter((purpose) => purpose !== undefined);

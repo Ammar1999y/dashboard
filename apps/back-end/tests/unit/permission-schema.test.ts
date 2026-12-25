@@ -168,6 +168,11 @@ check(
   withServerOwned.success ? Object.keys(withServerOwned.data).join(',') : ''
 );
 check(
+  'an empty description is none, so it never reads as a change of one',
+  createPermissionSchema.parse({ ...clientCreatePayload, description: ' ' })
+    .description === null
+);
+check(
   'collection POST still rejects a missing required field',
   !createPermissionSchema.safeParse({
     description: 'x',

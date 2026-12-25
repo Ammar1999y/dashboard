@@ -13,7 +13,7 @@
 import { version as bunVersion } from 'bun';
 import { Database } from 'bun:sqlite';
 
-import { errorClassOf, logLine } from '@/utils/log';
+import { errorClassOf, logLine, thrownAt } from '@/utils/log';
 
 import {
   bunVersionVerdict,
@@ -91,7 +91,8 @@ const { stopSvgWorker } = await import('./lib/media/image/svg-jobs');
 const { scheduleWhenOwner } = await import('./lib/maintenance/ownership');
 const { startSchedule } = await import('./lib/maintenance/schedule');
 const { tryAcquireWriterLock } = await import('./lib/sqlite/writer-lock');
-const { SQLITE_DIR } = await import('./lib/env.server');
+const { OPERATIONS_MONITOR_ENABLED, SQLITE_DIR } =
+  await import('./lib/env.server');
 const {
   createShutdown,
   listenerStopDeps,
@@ -126,6 +127,7 @@ app.listen({ port, idleTimeout: IDLE_TIMEOUT_SECONDS }, (server) => {
     env: nodeEnv,
     bun: bunVersion,
     rateLimit: rateLimitEnabled ? 'on' : 'off',
+    operationsMonitor: OPERATIONS_MONITOR_ENABLED ? 'on' : 'off',
     idleTimeoutSeconds: IDLE_TIMEOUT_SECONDS,
     maxRouteTimeoutSeconds: MAX_ROUTE_TIMEOUT_SECONDS,
     maxRequestBodyBytes: MAX_REQUEST_BODY_BYTES,
@@ -236,6 +238,7 @@ for (const event of ['unhandledRejection', 'uncaughtException'] as const)
       msg: 'unhandled fault',
       event,
       errorClass: errorClassOf(error),
+      thrownAt: thrownAt(error),
     });
     void shutdown(event, 1);
   });

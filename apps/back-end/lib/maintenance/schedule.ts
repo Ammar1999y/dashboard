@@ -1,19 +1,23 @@
-import { RATE_LIMIT_ENABLED } from '@/lib/env.server';
+import {
+  OPERATIONS_MONITOR_ENABLED,
+  RATE_LIMIT_ENABLED,
+} from '@/lib/env.server';
 import {
   runDatabaseSweep,
   runVerificationSweep,
 } from '@/lib/maintenance/database';
 import { runElected } from '@/lib/maintenance/election';
+import { recordRun, registerJobs } from '@/lib/maintenance/runs';
 import { runMaintenanceSweep } from '@/lib/maintenance/sqlite';
 import { reconcileObjectStore } from '@/lib/media/reconcile';
 import { hasUsageSources } from '@/lib/media/usages';
 
-import { errorClassOf, logLine } from '@/utils/log';
+import { errorClassOf, logLine, thrownAt } from '@/utils/log';
 
 // Infrastructure schedules must not move with host or business time zones.
 const SCHEDULE_TIMEZONE = 'UTC';
 
-interface SweepOutcome {
+export interface SweepOutcome {
   status: 'ok' | 'degraded';
   hasMore: boolean;
   durationMs: number;
@@ -28,8 +32,13 @@ interface ScheduledJob {
    */
   readonly shared: boolean;
   /**
-   * `stopping` aborts at shutdown: the run ends at its next batch or R2 call
-   * and leaves the rest to the next firing.
+   * Its length follows the size of a store, not what is due: such jobs take
+   * turns with each other, so short ones never wait behind two of them.
+   */
+  readonly isLong?: true;
+  /**
+   * `stopping` aborts at shutdown, or past a shared run's time limit: the run
+   * ends at its next batch or R2 call and leaves the rest to the next firing.
    */
   readonly run: (stopping: AbortSignal) => Promise<SweepOutcome>;
 }
@@ -41,7 +50,7 @@ const SQLITE_SWEEP: ScheduledJob = {
   run: (stopping) => runMaintenanceSweep(Date.now(), stopping),
 };
 
-const JOBS: readonly ScheduledJob[] = [
+export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   ...(RATE_LIMIT_ENABLED ? [SQLITE_SWEEP] : []),
   {
     name: 'verification-expiry-sweep',
@@ -53,6 +62,7 @@ const JOBS: readonly ScheduledJob[] = [
     name: 'database-retention-sweep',
     expression: '30 3 * * *',
     shared: true,
+    isLong: true,
     run: (stopping) => runDatabaseSweep(Date.now(), stopping),
   },
   // Read-only and weekly, because it pages the whole bucket. The report is
@@ -61,6 +71,7 @@ const JOBS: readonly ScheduledJob[] = [
     name: 'object-store-reconcile',
     expression: '0 4 * * 0',
     shared: true,
+    isLong: true,
     run: async (stopping) => {
       const report = await reconcileObjectStore(Date.now(), stopping);
       logLine('log', { msg: 'object store reconciled', ...report });
@@ -76,7 +87,7 @@ const JOBS: readonly ScheduledJob[] = [
   },
 ];
 
-function logRun(name: string, outcome: SweepOutcome): void {
+async function reportRun(name: string, outcome: SweepOutcome): Promise<void> {
   // A degraded run is a FAILURE event: it returned, but a store it was asked
   // to sweep was not swept.
   const degraded = outcome.status === 'degraded';
@@ -87,17 +98,22 @@ function logRun(name: string, outcome: SweepOutcome): void {
     durationMs: outcome.durationMs,
     hasMore: outcome.hasMore,
   });
+  if (OPERATIONS_MONITOR_ENABLED) await recordRun(name, outcome);
 }
 
 function logSkipped(name: string): void {
   logLine('log', {
     msg: 'scheduled sweep skipped',
     job: name,
-    reason: 'running in another instance',
+    reason: 'already running, or waiting its turn',
   });
 }
 
-function logFailure(name: string, error: unknown, stopping: AbortSignal): void {
+async function reportFailure(
+  name: string,
+  error: unknown,
+  stopping: AbortSignal
+): Promise<void> {
   // The shutdown's own abort, surfacing from a connection wait or an R2 call
   // the run did not catch: the stop it asked for, not a failure.
   if (stopping.aborted && errorClassOf(error) === 'AbortError') {
@@ -112,7 +128,9 @@ function logFailure(name: string, error: unknown, stopping: AbortSignal): void {
     msg: 'scheduled sweep failed',
     job: name,
     errorClass: errorClassOf(error),
+    thrownAt: thrownAt(error),
   });
+  if (OPERATIONS_MONITOR_ENABLED) await recordRun(name, { error });
 }
 
 export interface ScheduleHandle {
@@ -145,12 +163,14 @@ export interface ScheduleHandle {
  * `jobs` is a parameter only for `tests/process/schedule-drain.test.ts`.
  */
 export function startSchedule(
-  jobs: readonly ScheduledJob[] = JOBS
+  jobs: readonly ScheduledJob[] = SCHEDULED_JOBS
 ): ScheduleHandle {
   // `Bun.cron` never overlaps a job with ITSELF, but says nothing about a
   // callback still running when the process is asked to stop.
   const inFlight = new Set<Promise<void>>();
   const stopping = new AbortController();
+  if (OPERATIONS_MONITOR_ENABLED)
+    void registerJobs(jobs.map(({ name }) => name));
 
   const handles = jobs.map((job) =>
     Bun.cron(
@@ -159,18 +179,18 @@ export function startSchedule(
         const run = (async () => {
           try {
             if (!job.shared) {
-              logRun(job.name, await job.run(stopping.signal));
+              await reportRun(job.name, await job.run(stopping.signal));
               return;
             }
             const election = await runElected(
               job.name,
-              () => job.run(stopping.signal),
-              stopping.signal
+              (signal) => job.run(signal),
+              { signal: stopping.signal, isLong: job.isLong }
             );
-            if (election.elected) logRun(job.name, election.result);
+            if (election.elected) await reportRun(job.name, election.result);
             else logSkipped(job.name);
           } catch (error) {
-            logFailure(job.name, error, stopping.signal);
+            await reportFailure(job.name, error, stopping.signal);
           }
         })();
         inFlight.add(run);
@@ -206,8 +226,8 @@ export function startSchedule(
     })),
   });
 
-  // Also aborts a firing still waiting for its lock connection, which must not
-  // start a whole sweep after shutdown began.
+  // Also aborts a firing still waiting for its turn or its connection, which
+  // must not start a whole sweep after shutdown began.
   const halt = () => {
     for (const handle of handles) handle.stop();
     stopping.abort();

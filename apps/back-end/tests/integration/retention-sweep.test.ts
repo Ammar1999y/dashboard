@@ -70,6 +70,7 @@ import {
   createReferrerTable,
   dropReferrerTable,
   PUBLIC_SOURCE,
+  withoutSources,
   withSource,
 } from '../helpers/usage-registry';
 
@@ -529,7 +530,7 @@ describe('a pass with a healthy object store', () => {
     });
 
     await seedFiles(userId);
-    passes.healthy = await sweepAndRecord();
+    passes.healthy = await withoutSources(sweepAndRecord);
     verificationPass.swept = await runVerificationSweep();
   });
 
@@ -1101,6 +1102,8 @@ describe('unfiled files', () => {
     library: 'm/2026/09/unfiled-library.webp',
   } as const;
 
+  const EDITED = new Date('2026-01-01T00:00:00Z');
+
   const unfiledPass: { pass: Pass | null } = { pass: null };
 
   beforeAll(async () => {
@@ -1119,6 +1122,7 @@ describe('unfiled files', () => {
         displayName: 'fresh.webp',
         status: 'active',
         uploadedBy: userId,
+        updatedAt: EDITED,
       },
       // GOES: stamped eight days ago against a seven-day window.
       {
@@ -1148,6 +1152,7 @@ describe('unfiled files', () => {
         uploadedBy: userId,
         folderId: folder.id,
         unfiledAt: sql`now() - interval '8 days'`,
+        updatedAt: EDITED,
       },
       // STAYS, never stamped: a library file is not unfiled.
       {
@@ -1181,9 +1186,17 @@ describe('unfiled files', () => {
     expect(pass.swept.status).toBe('ok');
 
     const rows = await db
-      .select({ r2Key: files.r2Key, unfiledAt: files.unfiledAt })
+      .select({
+        r2Key: files.r2Key,
+        unfiledAt: files.unfiledAt,
+        updatedAt: files.updatedAt,
+      })
       .from(files);
     const stamps = new Map(rows.map((row) => [row.r2Key, row.unfiledAt]));
+    // `retryTransitions` reads it as the age of a visibility change.
+    for (const { r2Key, updatedAt } of rows)
+      if (r2Key === UNFILED.fresh || r2Key === UNFILED.refiled)
+        expect(updatedAt).toEqual(EDITED);
     expect(stamps.keys().toArray().toSorted(compareCodeUnits)).toEqual(
       [
         UNFILED.fresh,
@@ -1202,7 +1215,7 @@ describe('unfiled files', () => {
   });
 
   test('a pass with no owner table registered stamps nothing, reaps nothing, and takes the stamped rows off the clock', async () => {
-    // The shipped state of the kit: `unreferenced()` fails closed, so no row is
+    // The state before a feature owns files: `unreferenced()` fails closed, so no row is
     // unfiled and the reaper has nothing to collect. Answering "true" there put
     // every claimed entity upload of every project on a seven-day clock.
     const before = await db
@@ -1211,7 +1224,7 @@ describe('unfiled files', () => {
       .where(eq(files.r2Key, UNFILED.fresh));
     expect(before).toHaveLength(1);
 
-    const pass = await sweepAndRecord();
+    const pass = await withoutSources(sweepAndRecord);
     expect(pass.swept.removed.files).toMatchObject({
       unfiled: { stamped: 0, reaped: 0 },
     });

@@ -31,6 +31,16 @@ const DialogOverlay = React.memo(
 
 DialogOverlay.displayName = 'DialogOverlay';
 
+/**
+ * For `onOpenAutoFocus`, where the first control is a labelled icon button:
+ * focused on opening, its tooltip would take the first Escape.
+ */
+function focusPanel(event: Event) {
+  if (!(event.currentTarget instanceof HTMLElement)) return;
+  event.preventDefault();
+  event.currentTarget.focus();
+}
+
 function DialogContent({
   className,
   overlayClassName,
@@ -56,7 +66,9 @@ function DialogContent({
         data-lenis-prevent
         data-slot='dialog-content'
         className={cn(
-          'fixed z-50 grid max-w-[calc(100vw-env(safe-area-inset-left)-env(safe-area-inset-right))] grid-rows-[auto_1fr_auto] gap-4 bg-background shadow-lg transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500 data-[state=open]:animate-in data-[state=closed]:animate-out',
+          // `focus-visible:z-50` outranks base.css, which lowers a focused element
+          // to 1: a panel that takes the focus itself would sit under its overlay.
+          'fixed z-50 grid max-w-[calc(100vw-env(safe-area-inset-left)-env(safe-area-inset-right))] grid-rows-[auto_1fr_auto] gap-4 bg-background shadow-lg transition ease-in-out focus-visible:z-50 data-[state=closed]:duration-300 data-[state=open]:duration-500 data-[state=open]:animate-in data-[state=closed]:animate-out',
           isRight &&
             'inset-y-0 h-full w-3/4 border-e ps-[env(safe-area-inset-right)] data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right ltr:right-0 rtl:right-0',
           isLeft &&
@@ -126,6 +138,7 @@ function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
 }
 
 export {
+  focusPanel,
   Dialog,
   DialogContent,
   DialogTitle,

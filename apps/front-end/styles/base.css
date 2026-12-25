@@ -98,6 +98,11 @@ input[type='number'] {
   appearance: textfield;
 }
 
+/* Empty, `auto` reads left to right and puts a hint's last dots first. */
+html[dir='rtl'] input[dir='auto']:placeholder-shown,
+html[dir='rtl'] textarea[dir='auto']:placeholder-shown {
+  direction: rtl;
+}
 html[dir='rtl'] input[dir='ltr']::placeholder,
 html[dir='rtl'] textarea[dir='ltr']::placeholder {
   text-align: end;

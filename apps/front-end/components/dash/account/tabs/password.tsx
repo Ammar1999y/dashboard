@@ -42,7 +42,7 @@ export const PasswordSection = memo(() => {
     async ({ captcha, ...body }: ChangePasswordOutput) => {
       const result = await api(changePassword, { body }, { captcha });
       toast.success(result.message);
-      reset(EMPTY);
+      reset(EMPTY, { keepFieldsRef: true });
     },
     [reset]
   );

@@ -1,0 +1,89 @@
+name: Front end
+
+# What the environment can change for the front end: its tests on Linux and its
+# production image. The checks that answer alike everywhere are in `checks.yml`.
+on:
+  push:
+    branches: [main]
+    # The other half of `back-end.yml`'s rule, and an exclusion list for its
+    # reason: `packages/shared`, `bun.lock`, `patches`, `scripts`, the root
+    # manifests and the workflows start both.
+    paths: &paths
+      - '**'
+      - '!apps/back-end/**'
+      - '!docs/**'
+      - '!.claude/**'
+      - '!**/*.md'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: front-end-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # `bun run test` is `tests/` plus the theme tests under `scripts/lib/`, the
+  # per-theme contrast gate among them.
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/front-end
+    env:
+      NEXT_PUBLIC_ENABLED_OTP_CHANNELS: email
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - working-directory: ${{ github.workspace }}
+        run: bun install --frozen-lockfile
+      - name: Tests
+        run: bun run test
+
+  # The only production build of the front-end before Coolify's. `next build`
+  # is where a bundler-only failure, an inline script the CSP would block
+  # (`postbuild`) and an export stylesheet outside the browserslist show, and
+  # the image is where a file the Dockerfile does not copy does.
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the front-end image
+        # Throwaway public values: `next build` refuses missing origins.
+        run: |
+          docker build --file apps/front-end/Dockerfile --tag front-end:ci \
+            --build-arg NEXT_PUBLIC_URL=https://app.example.invalid \
+            --build-arg NEXT_PUBLIC_API_URL=https://app.example.invalid \
+            --build-arg NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA \
+            --build-arg NEXT_PUBLIC_ENABLED_OTP_CHANNELS=email \
+            --build-arg NEXT_PUBLIC_ENABLED_2FA_METHODS=totp,backup_code \
+            .
+      - name: It serves a page, its script and the production policy, as a non-root user
+        # `/robots.txt` is Coolify's health check. The script proves
+        # `.next/static`, which the server answers a page without.
+        run: |
+          set -euo pipefail
+          test "$(docker run --rm --entrypoint id front-end:ci -u)" = 1000
+          docker run -d --name web front-end:ci
+          trap 'docker logs web' EXIT
+          for _ in $(seq 1 60); do
+            if docker exec web curl -fsS -m 5 -o /dev/null http://127.0.0.1:3000/robots.txt 2> /dev/null; then break; fi
+            sleep 1
+          done
+          docker exec web curl -fsS -m 5 -o /dev/null http://127.0.0.1:3000/robots.txt
+          docker exec web curl -sS -i -m 10 http://127.0.0.1:3000/dash/sign-in > "$RUNNER_TEMP/page.txt"
+          head -n 1 "$RUNNER_TEMP/page.txt" | grep -F ' 200'
+          grep -i '^content-security-policy: .*script-src .*sha256-' "$RUNNER_TEMP/page.txt"
+          script=$(grep -oE '/_next/static/[^"]+\.js' "$RUNNER_TEMP/page.txt" | sort -u | sed -n 1p)
+          test -n "$script"
+          docker exec web curl -fsS -m 10 -o /dev/null "http://127.0.0.1:3000$script"

@@ -91,23 +91,39 @@ export function portVerdict(
   return { ok: true, port };
 }
 
+type SwitchVerdict =
+  { ok: true; enabled: boolean } | { ok: false; reason: string };
+
 /**
- * `RATE_LIMIT`: `on` (or unset, or empty) or `off`, surrounding whitespace
- * ignored. Off admits every limiter charge and, since the limiter is what opens
- * SQLite, stops all SQLite use with it. Any other spelling is fatal, so a typo
- * cannot read as either state.
+ * `on` or `off`, surrounding whitespace ignored, and `unset` when absent or
+ * empty. Any other spelling is fatal, so a typo cannot read as either state.
  */
-export function rateLimitVerdict(
-  raw: string | undefined
-): { ok: true; enabled: boolean } | { ok: false; reason: string } {
+function switchVerdict(
+  name: string,
+  raw: string | undefined,
+  unset: boolean
+): SwitchVerdict {
   const value = raw?.trim() ?? '';
-  if (value === '' || value === 'on') return { ok: true, enabled: true };
+  if (value === '') return { ok: true, enabled: unset };
+  if (value === 'on') return { ok: true, enabled: true };
   if (value === 'off') return { ok: true, enabled: false };
   return {
     ok: false,
-    reason: `RATE_LIMIT must be exactly "on" or "off". Received: "${value}".`,
+    reason: `${name} must be exactly "on" or "off". Received: "${value}".`,
   };
 }
+
+/**
+ * `RATE_LIMIT`, on unless switched off. Off admits every limiter charge and,
+ * since the limiter is what opens SQLite, stops all SQLite use with it.
+ */
+export const rateLimitVerdict = (raw: string | undefined): SwitchVerdict =>
+  switchVerdict('RATE_LIMIT', raw, true);
+
+/** `OPERATIONS_MONITOR`, off unless switched on: `GET /api/health/operations`. */
+export const operationsMonitorVerdict = (
+  raw: string | undefined
+): SwitchVerdict => switchVerdict('OPERATIONS_MONITOR', raw, false);
 
 /**
  * Refuses a Bun OLDER than the tested pin and warns about a newer one.

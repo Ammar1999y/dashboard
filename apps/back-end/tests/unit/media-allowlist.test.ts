@@ -1666,14 +1666,17 @@ describe('legacy compound files', () => {
       );
     }
 
-    const started = Bun.nanoseconds();
+    // CPU time, not elapsed: other processes on a busy machine stretch the latter.
+    const started = process.cpuUsage();
     expect(detectCompoundFile(bytes, 'word')).toEqual({
       ok: false,
       reason: 'container',
     });
-    // Generous, and still two orders of magnitude under what building the table
-    // cost. The assertion is the SHAPE of the work, not a latency budget.
-    expect((Bun.nanoseconds() - started) / 1e6).toBeLessThan(20);
+    const { user, system } = process.cpuUsage(started);
+    // Generous, for a clock that ticks every 16 ms on Windows, and still far
+    // under what building the table cost. The assertion is the SHAPE of the
+    // work, not a latency budget.
+    expect((user + system) / 1000).toBeLessThan(100);
   });
 });
 
@@ -1699,11 +1702,13 @@ describe('the [Content_Types].xml token budget', () => {
     const flood = `${TYPES_OPEN}${MAIN_OVERRIDE}${unit.repeat(
       CONTENT_TYPES_MAX_TOKENS + 1
     )}</Types>`;
-    const started = performance.now();
+    // CPU time, not elapsed: other processes on a busy machine stretch the latter.
+    const started = process.cpuUsage();
     expect(detectOoxml(docx([], flood), 'word')).toEqual({
       ok: false,
       reason: 'container',
     });
-    expect(performance.now() - started).toBeLessThan(250);
+    const { user, system } = process.cpuUsage(started);
+    expect((user + system) / 1000).toBeLessThan(250);
   });
 });

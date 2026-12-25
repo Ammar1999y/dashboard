@@ -22,6 +22,8 @@ import {
 
 import { handleApiError } from '@/lib/http/response';
 
+import { thrownAt } from '@/utils/log';
+
 test('a 5xx CustomError is logged with its status, class, throw site and cause', () => {
   const error = new CustomError(MSG_INTERNAL_ERROR, HTTP_STATUS.INTERNAL_ERROR);
   error.cause = new TypeError('library fault');
@@ -126,4 +128,12 @@ test.each([
   } finally {
     logged.mockRestore();
   }
+});
+
+test('a throw site is read past the message, and only from an error', () => {
+  const site = /api-error-logging\.test\.ts:\d+/;
+  expect(thrownAt(new TypeError('failed\n    at secret (value)'))).toMatch(
+    site
+  );
+  expect(thrownAt('at nowhere')).toBeUndefined();
 });

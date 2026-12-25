@@ -16,7 +16,7 @@ Treat every reachable endpoint as exposed to hostile input, but calibrate scale,
 
 Protect API contracts, the schema and its migrations, and auth and session invariants.
 
-A migration must leave the previous release working: `db:migrate` runs before the container swap, while the old release still serves. Drop or rename only in a release after the code stops using the old shape.
+A migration must leave the previous release working: `db:migrate` runs before the container swap, while the old release still serves. Drop or rename only in a release after the code stops using the old shape. The old release also keeps writing the old shape until the swap, so data a migration copies into a new one needs a second, repeatable copy after it.
 
 Priorities, highest first: **security → correctness → contract compatibility → maintainability → measured performance.**
 
@@ -30,7 +30,7 @@ Priorities, highest first: **security → correctness → contract compatibility
 A reported defect is one **sample of a class**.
 
 - **Sweep the class within scope, not only the instance.** Check callers and consumers, sibling routes and channels, parsers and serializers, feature modes and error paths. Search the underlying operation, not only the edited symbol. Fix at the shared boundary where possible, and list what you deferred.
-- **Treat latent risks in scope as defects,** and report those outside it: check-then-write races, multi-step writes outside a transaction, unbounded input or result sets, outbound calls without a timeout, error responses that leak internals or enumerate accounts, a sibling route missing the check its twin has, unhandled rejections, broken contracts, a grant that survives a role downgrade, list/detail/download paths to one object that authorize differently, a cache hit that skips an auth, quota or rate-limit check, a pool query awaited inside a caller's transaction, a handler that assumes state another handler creates.
+- **Treat latent risks in scope as defects,** and report those outside it: check-then-write races, multi-step writes outside a transaction, unbounded input or result sets, outbound calls without a timeout, error responses that leak internals or enumerate accounts, a sibling route missing the check its twin has, unhandled rejections, broken contracts, a grant that survives a role downgrade, list/detail/download paths to one object that authorize differently, a cache hit that skips an auth, quota or rate-limit check, a pool query awaited while holding a connection of the same pool (in a caller's transaction, or under a reserved connection such as a job's lock), a handler that assumes state another handler creates.
 - **Fail clearly.** No fallback that hides a failed operation. A default for an absent optional value is fine. Raise a typed error and branch on its type or code, never on its message text.
 - **Never narrow an existing contract to fix an unrelated bug.**
 

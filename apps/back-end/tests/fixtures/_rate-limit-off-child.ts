@@ -13,6 +13,10 @@ installEgressGuard();
 const { app } = await import('@/app');
 const { enforceOtpSurfaceSendQuota, enforceRateLimit } =
   await import('@/lib/rate-limit');
+const { enforceSignInLimits, SIGN_IN_ADDRESS_LIMIT } =
+  await import('@/lib/auth/sign-in-limits');
+const { enforcePreAuthIpLimit, SIGNED_IN_ADDRESS_LIMIT } =
+  await import('@/lib/http/pre-auth');
 const { rateLimit } = await import('@/lib/rate-limit/fixed-window');
 const { cacheGet, cacheSet } = await import('@/lib/cache');
 const { closeDatabase } = await import('@/db');
@@ -43,6 +47,21 @@ for (let send = 0; send < 10; send++)
     otpRefusals++;
   }
 
+// With no client address either, which only a limiter needs.
+let admissionRefusals = 0;
+const headers = new Headers();
+for (let sent = 0; sent <= SIGNED_IN_ADDRESS_LIMIT; sent++)
+  try {
+    await enforcePreAuthIpLimit(
+      { apiPath: '/api/dash/users', headers },
+      { signedIn: true }
+    );
+    if (sent <= SIGN_IN_ADDRESS_LIMIT)
+      await enforceSignInLimits(headers, 'rate-limit-off@example.com');
+  } catch {
+    admissionRefusals++;
+  }
+
 const overBudget = await rateLimit({
   identifier: 'rate-limit-off:cost',
   limit: 1,
@@ -69,6 +88,7 @@ console.log(
   JSON.stringify({
     refusals,
     otpRefusals,
+    admissionRefusals,
     overBudget: overBudget.success,
     cached,
     anonymousStatus: anonymous.status,

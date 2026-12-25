@@ -8,6 +8,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  focusPanel,
 } from '@/components/ui/dialog';
 import { Icon } from '@/components/ui/icon';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -67,7 +68,8 @@ const ThemeCustomizer = memo(() => {
       dialog={themeCustomizerDialog}
       modal={false}
       side='left'
-      className='w-[400px] gap-2 overflow-hidden'
+      onOpenAutoFocus={focusPanel}
+      className='w-[400px] gap-2 overflow-hidden focus-visible:ring-0'
     >
       {/* eslint-disable-next-line tailwind/fixed-colors -- a decorative glow, the same in every theme */}
       <div className='pointer-events-none absolute top-0 size-80 -translate-y-1/2 rounded-full bg-gradient-to-br from-cyan-400/30 to-cyan-600/30 opacity-30 blur-3xl ltr:left-0 ltr:-translate-x-1/2 rtl:right-0 rtl:translate-x-1/2' />

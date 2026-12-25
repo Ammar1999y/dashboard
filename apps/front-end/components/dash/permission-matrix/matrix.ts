@@ -288,6 +288,10 @@ export function changedCells(a: Levels, b: Levels): CellRef[] {
   return changed;
 }
 
+/** As the field writes it on mount, so a form that starts from it is unchanged. */
+export const wholeMatrix = (pages: PagePermission[]) =>
+  toPagePermissions(toLevels(pages));
+
 /** Whether two page lists grant the same, read the way the matrix reads them. */
 export const samePermissions = (
   a: readonly PagePermission[] = [],

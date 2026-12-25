@@ -605,6 +605,13 @@ const HEALTH_CHECKS = {
   busyTimeout: true,
   synchronousNormal: true,
   postgres: true,
+  migrations: true,
+};
+const OPERATIONS_FIGURES = {
+  diskFreePercent: 40,
+  answered: 120,
+  failed: 0,
+  slow: 2,
 };
 const UPLOAD = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'a.png', {
   type: 'image/png',
@@ -658,7 +665,7 @@ const FIXTURES = new Map<string, readonly unknown[]>([
     [
       { status: 'ok', checks: HEALTH_CHECKS },
       // `RATE_LIMIT=off`: no SQLite store to check.
-      { status: 'ok', checks: { postgres: true } },
+      { status: 'ok', checks: { postgres: true, migrations: true } },
     ],
   ],
   ['GET /api/health/storage 401', [{ status: 'unauthorized' }]],
@@ -668,6 +675,35 @@ const FIXTURES = new Map<string, readonly unknown[]>([
       { status: 'degraded', checks: HEALTH_CHECKS },
       { status: 'degraded', checks: { postgres: false } },
       { status: 'error' },
+    ],
+  ],
+  [
+    'GET /api/health/operations success',
+    [{ status: 'ok', problems: [], figures: OPERATIONS_FIGURES }],
+  ],
+  ['GET /api/health/operations 401', [{ status: 'unauthorized' }]],
+  [
+    'GET /api/health/operations 503',
+    [
+      {
+        status: 'problems',
+        problems: [
+          { check: 'disk', state: 'failed' },
+          {
+            check: 'job',
+            name: 'database-retention-sweep',
+            state: 'overdue',
+            lastOkAt: null,
+          },
+          {
+            check: 'job',
+            name: 'verification-expiry-sweep',
+            state: 'failed',
+            lastOkAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        figures: { ...OPERATIONS_FIGURES, diskFreePercent: null },
+      },
     ],
   ],
   [

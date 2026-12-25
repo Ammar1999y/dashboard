@@ -41,6 +41,7 @@ import { processOtpSend } from '@/lib/otp/send';
 import { resetTables } from '../helpers/database';
 import { sentMail, settleDelivery } from '../helpers/mailbox';
 import { otpRequester, seedOtpProof } from '../helpers/otp';
+import { payProductionPasswordCost } from '../helpers/password-cost';
 import { seedUser } from '../helpers/session';
 import { recordStatements } from '../helpers/statements';
 
@@ -78,6 +79,8 @@ async function proofRows(userId: string) {
       : [];
   return { sessions, codes };
 }
+
+payProductionPasswordCost();
 
 beforeAll(async () => {
   await resetTables();

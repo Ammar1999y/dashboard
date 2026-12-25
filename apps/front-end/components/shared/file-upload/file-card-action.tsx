@@ -23,7 +23,7 @@ export const FileCardAction = memo(
       title={label}
       {...props}
       className={cn(
-        'size-8 rounded-full bg-white/20 text-white hover:bg-white/30',
+        'size-8 rounded-full bg-white/20 text-white hover:bg-white/30 touch:size-11',
         className
       )}
     >

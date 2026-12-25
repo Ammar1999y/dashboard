@@ -12,6 +12,7 @@ import { requireDashboardAccess } from '@/lib/http/session';
  * the gate and one grant read.
  */
 export const openApiDocumentBinding = bind(getOpenApiDocument, {
+  rateLimit: { scope: 'openapi.get', limit: 30, by: 'user' },
   failure: MSG_INTERNAL_ERROR,
   detail: {
     summary: 'Get this API contract',

@@ -9,14 +9,12 @@ import { PHONE_ENABLED } from '@app/shared/config';
 import { CustomError } from '@app/shared/error-class';
 import { HTTP_STATUS } from '@app/shared/http-status';
 import { MSG_CREATE_ERROR } from '@app/shared/messages/common';
-import {
-  DEFAULT_PAGE_PERMISSIONS,
-  ROLE_SCOPE,
-} from '@app/shared/permissions/constants';
+import { ROLE_SCOPE } from '@app/shared/permissions/constants';
 
 import { insertCredentialAccount } from '@/lib/auth/credential-account';
 import { generateUuidV7 } from '@/lib/id';
 import { writeRoleMatrix } from '@/lib/permissions/roles';
+import { fullMatrix } from '@/lib/permissions/system-grants';
 
 export const FIRST_ADMINISTRATOR_LOCK = 'users.first-administrator';
 
@@ -70,17 +68,7 @@ export async function insertSystemUser(
   if (!systemRole)
     throw new CustomError(MSG_CREATE_ERROR, HTTP_STATUS.INTERNAL_ERROR);
 
-  await writeRoleMatrix(
-    tx,
-    systemRole.id,
-    DEFAULT_PAGE_PERMISSIONS.map((page) => ({
-      name: page.name,
-      permissions: Object.fromEntries(
-        page.availablePermissions.map((action) => [action, true])
-      ),
-    })),
-    { prune: false }
-  );
+  await writeRoleMatrix(tx, systemRole.id, fullMatrix(), { prune: false });
 
   const [newUser] = await tx
     .insert(users)

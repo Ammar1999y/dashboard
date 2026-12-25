@@ -6,6 +6,8 @@ import { Icon } from '@/components/ui/icon';
 import { Link } from '@/components/ui/link';
 import SubmitButton, { SubmitLabel } from '@/components/form/submit-button';
 
+import { leaveForm } from './unsaved-guard';
+
 interface FormHeaderProps {
   title: string;
   cancelHref: string;
@@ -26,7 +28,7 @@ export const FormHeader = memo(
     >
       <h1 className='text-lg font-bold md:text-xl lg:text-2xl'>{title}</h1>
       <div className='flex items-center gap-4 self-end'>
-        <Link href={cancelHref} variant='ghost'>
+        <Link href={cancelHref} variant='ghost' onNavigate={leaveForm}>
           {readOnly ? 'رجوع' : 'إلغاء'}
         </Link>
         {!readOnly && (

@@ -1,23 +1,43 @@
-name: CI
+name: Back end
 
+# What the environment can change for the back end: its tests, its boots, its
+# executable and its image, on Linux. The checks that answer alike everywhere
+# are in `checks.yml`.
 on:
-  pull_request:
   push:
     branches: [main]
+    # Everything but the front end and the documents, as an exclusion list: a new
+    # root file starts this until someone says otherwise. `packages/shared`,
+    # `bun.lock`, `patches`, `scripts`, the root manifests and the workflows
+    # therefore start both apps. No test here reads a front-end file or a
+    # document; one that comes to must be let through here as well. The rule is
+    # the hook's (`scripts/push-scope.mjs`).
+    paths: &paths
+      - '**'
+      - '!apps/front-end/**'
+      - '!docs/**'
+      - '!.claude/**'
+      - '!**/*.md'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A group per workflow: a front-end push does not cancel the back end's run of
+# the push before it, which nothing would start again.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: back-end-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  verify:
+  # What needs neither a database nor a container, in one job: apart, each part
+  # paid for its own checkout and install and still ended long before the
+  # integration tier.
+  unit:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # Workspace steps run inside `apps/back-end`; install, lockfile and dedupe
-    # steps run at the repository root, where the one `bun.lock` lives.
     defaults:
       run:
         working-directory: apps/back-end
@@ -57,25 +77,6 @@ jobs:
         run: test -f bun.lock
       - working-directory: ${{ github.workspace }}
         run: bun install --frozen-lockfile
-      - name: Typecheck and lint
-        run: bun run lint
-      - name: Format check
-        run: bun run format:check
-      - name: Shared package typecheck, lint and format
-        # `@app/shared` is type-checked again inside each app's program, but
-        # only its own run lints it and applies the stricter tsconfig on its own.
-        working-directory: packages/shared
-        run: bun run lint && bun run format:check
-      - name: Root files lint and format
-        # The guard script, hooks, workflows and manifests live above every
-        # workspace; without this step nothing would check them.
-        working-directory: ${{ github.workspace }}
-        run: bun run lint:root && bun run format:check:root
-      - name: Dependency specifier parity
-        # One `bun.lock` still resolves two specifiers to two copies, and the
-        # dedupe check further down reports only the collapsible ones.
-        working-directory: ${{ github.workspace }}
-        run: bun run check:deps
       - name: Unit tests
         # The cheap tier: no database, no port. `bun run test` is
         # `bun tests/helpers/run.ts unit`, which runs `bun test --isolate
@@ -99,42 +100,6 @@ jobs:
           path: apps/back-end/reports/junit-unit.xml
           if-no-files-found: warn
           retention-days: 14
-      - name: OpenAPI contract drift
-        # The published document merges Better Auth's plugin endpoints, so a
-        # dependency bump changes the contract with no source diff here.
-        run: bun run check:openapi-drift
-      - name: Schema drift
-        # Migration generation is manual, and nothing else here notices that it
-        # was skipped: a CHECK constraint, column width, FK action or enum label
-        # raised in `db/schema.ts` alone typechecks and lints, and the test
-        # template is migrated from `db/drizzle/` rather than from the schema —
-        # so it enforces the OLD rule, exactly as a deployed database will.
-        # Needs no service container: `drizzle-kit generate` never connects.
-        run: bun run check:schema-drift
-      # Squawk only: the other pinned scanners run in their own jobs.
-      - uses: jdx/mise-action@3c2e0cf82a5b2e5249f0d3635a4d83d0ae861518 # v4.2.5
-        with:
-          install_args: github:sbdchd/squawk
-      - name: Migration lint
-        # A migration runs while the previous release still serves; Squawk
-        # refuses a drop, rename or long lock in any migration newer than the
-        # grandfathered set in the script.
-        run: bun run lint:migrations
-      - name: Document and comment references
-        # The owner's documents and the comments cite paths by hand, and
-        # nothing else reads them: a moved file leaves its citations pointing
-        # nowhere. `TODO.md` is git-ignored, so only a local run reads it.
-        run: bun run check:doc-refs
-      - name: Unreachable files, unused exports and types
-        # Knip, from the entries in `knip.jsonc`. A binding that is reachable
-        # but never registered is `tests/unit/bindings.test.ts`'s to catch.
-        run: bun run find:unused-files
-      - name: Collapsible duplicate dependencies
-        # What Bun checks, and not more: duplicates whose ranges OVERLAP, so
-        # one version could serve both. A lockfile carrying two incompatible
-        # majors of one package passes this and is not what it reports on.
-        working-directory: ${{ github.workspace }}
-        run: bun dedupe --check
       - name: Boot smoke test
         # Building an executable does not run the application, so this is what
         # forces the module graph to evaluate — lib/env.server.ts throws at
@@ -157,7 +122,7 @@ jobs:
         run: bun run smoke
       - name: Boot smoke test (production posture)
         # The same boot, in the posture that is actually deployed — because the
-        # job above runs as `development` and therefore evaluated a DIFFERENT
+        # step above runs as `development` and therefore evaluated a DIFFERENT
         # module graph from production's. Measured: `development` emits 11
         # security headers and production emits 12, and the whole of
         # `betterAuthSecretError` plus the production branch of `assertEnv` were
@@ -177,7 +142,7 @@ jobs:
         # boot-refuses-a-missing-variable cases live in
         # `tests/process/startup-gates.test.ts`, which asserts exit codes rather
         # than needing a step per variable.
-        env:
+        env: &production
           NODE_ENV: production
           SMOKE_PORT: 3998
           SQLITE_DIR: /tmp/ci-sqlite-production
@@ -194,6 +159,91 @@ jobs:
           R2_PRIVATE_BUCKET: ci-placeholder-private
           R2_PUBLIC_URL: https://ci-placeholder.example.invalid
         run: bun run smoke
+      # The single executable production runs (`scripts/build-binary.ts`), built
+      # and booted from the checkout, apart from the image: its failures name
+      # the executable rather than a container.
+      - name: Build the executable
+        # Built as `development` and run as `production` below, so a build
+        # that froze its own `NODE_ENV` in fails the posture checks.
+        run: bun --no-env-file scripts/build-binary.ts --aot --target=bun-linux-x64 --outfile="$RUNNER_TEMP/server"
+      - name: Boot smoke test (executable, production posture)
+        # With the monitor address on, which the two boots above leave off.
+        env: *production
+        run: OPERATIONS_MONITOR=on SMOKE_SERVER_BINARY="$RUNNER_TEMP/server" bun run smoke
+      - name: The executable refuses a missing or invalid NODE_ENV
+        env: *production
+        run: |
+          code=0
+          env -u NODE_ENV timeout --kill-after=5s 30s "$RUNNER_TEMP/server" > "$RUNNER_TEMP/unset.log" 2>&1 || code=$?
+          [ "$code" -eq 1 ] && grep -q '"msg":"startup rejected"' "$RUNNER_TEMP/unset.log" || exit 1
+          code=0
+          NODE_ENV=staging timeout --kill-after=5s 30s "$RUNNER_TEMP/server" > "$RUNNER_TEMP/staging.log" 2>&1 || code=$?
+          cat "$RUNNER_TEMP/staging.log"
+          [ "$code" -eq 1 ] && grep -q '"msg":"startup rejected"' "$RUNNER_TEMP/staging.log"
+      - name: Boot time, memory and SIGTERM, executable against source
+        # The executable runs from an empty directory with `node_modules`
+        # moved away, so nothing it needs can come from the checkout. Ready
+        # means the first answer from a route that touches no database, since
+        # `DATABASE_URL` is unreachable here. The transpiler cache is off as in
+        # the `oven/bun` image. Spot figures from a shared runner, alternating
+        # order; the SVG worker never starts here.
+        env: *production
+        run: |
+          export PORT=3997 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
+          checkout=$PWD
+          mkdir -p "$RUNNER_TEMP/empty" "$RUNNER_TEMP/hidden"
+          trap 'kill -KILL "${pid:-}" 2> /dev/null || true' EXIT
+          measure() {
+            label=$1
+            shift
+            log="$RUNNER_TEMP/$label.log"
+            start=$(date +%s%N)
+            "$@" > "$log" 2>&1 &
+            pid=$!
+            deadline=$((SECONDS + 60))
+            until [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/health/storage")" != 000 ]; do
+              if ! kill -0 "$pid" 2> /dev/null || [ "$SECONDS" -ge "$deadline" ]; then
+                cat "$log"
+                return 1
+              fi
+              sleep 0.05
+            done
+            ready=$((($(date +%s%N) - start) / 1000000))
+            sleep 3
+            rss=$(awk '/^VmRSS/ { print int($2 / 1024) }' "/proc/$pid/status")
+            kill -TERM "$pid"
+            (sleep 60 && kill -KILL "$pid" 2> /dev/null) &
+            watchdog=$!
+            code=0
+            wait "$pid" || code=$?
+            kill "$watchdog" 2> /dev/null || true
+            echo "$label: answered after $ready ms, VmRSS $rss MiB 3 s later, SIGTERM exit $code" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ "$code" -ne 0 ] || ! grep -q '"msg":"server stopped"' "$log"; then
+              cat "$log"
+              return 1
+            fi
+          }
+          executable() {
+            mv "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/hidden/root"
+            if [ -d "$checkout/node_modules" ]; then mv "$checkout/node_modules" "$RUNNER_TEMP/hidden/back-end"; fi
+            cd "$RUNNER_TEMP/empty"
+            measure "executable-$1" "$RUNNER_TEMP/server"
+            cd "$checkout"
+            mv "$RUNNER_TEMP/hidden/root" "$GITHUB_WORKSPACE/node_modules"
+            if [ -d "$RUNNER_TEMP/hidden/back-end" ]; then mv "$RUNNER_TEMP/hidden/back-end" "$checkout/node_modules"; fi
+          }
+          from_source() {
+            measure "source-$1" bun --bun server.ts
+          }
+          for trial in 1 2 3 4; do
+            if [ $((trial % 2)) -eq 1 ]; then
+              executable "$trial"
+              from_source "$trial"
+            else
+              from_source "$trial"
+              executable "$trial"
+            fi
+          done
 
   # The deployable artefact itself. Every other job runs from a full checkout,
   # so none of them notices a file the Dockerfile forgets to copy or a
@@ -269,215 +319,24 @@ jobs:
           docker logs api 2>&1 | grep -F '"msg":"server stopped"' > /dev/null
           docker rm api
 
-  # The single executable production runs (`scripts/build-binary.ts`), built
-  # and booted on Linux from a checkout, apart from the image: its failures
-  # name the executable rather than a container. The production-posture values
-  # are `verify`'s, with the same throwaway secrets.
-  binary:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: apps/back-end
-    env:
-      NODE_ENV: production
-      PUBLIC_URL: http://localhost:3000
-      NEXT_PUBLIC_ENABLED_OTP_CHANNELS: email
-      TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
-      DATABASE_URL: postgres://ci:ci@db.example.com/ci?sslmode=require
-      SQLITE_DIR: /tmp/ci-sqlite-binary
-      PASSWORD_PEPPER_ACTIVE_ID: ci
-      OTP_HMAC_ACTIVE_ID: ci
-      SMTP_USER: ci@example.invalid
-      SMTP_PASS: ci-placeholder
-      R2_ACCOUNT_ID: ci-placeholder
-      R2_ACCESS_KEY_ID: ci-placeholder
-      R2_SECRET_ACCESS_KEY: ci-placeholder
-      R2_PUBLIC_BUCKET: ci-placeholder-public
-      R2_PRIVATE_BUCKET: ci-placeholder-private
-      R2_PUBLIC_URL: https://ci-placeholder.example.invalid
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Generate throwaway secrets
-        run: |
-          key() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '='; }
-          {
-            echo "BETTER_AUTH_SECRET=$(openssl rand -base64 32)"
-            echo "SQLITE_MAINTENANCE_TOKEN=$(openssl rand -base64 32)"
-            echo "PASSWORD_PEPPER_KEYRING={\"ci\":{\"generation\":1,\"secret\":\"$(key)\"}}"
-            echo "OTP_HMAC_KEYRING={\"ci\":{\"generation\":1,\"secret\":\"$(key)\"}}"
-          } >> "$GITHUB_ENV"
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - working-directory: ${{ github.workspace }}
-        run: bun install --frozen-lockfile
-      - name: Build the executable
-        # Built as `development` and run as `production` below, so a build
-        # that froze its own `NODE_ENV` in fails the posture checks.
-        env:
-          NODE_ENV: development
-        run: bun --no-env-file scripts/build-binary.ts --aot --target=bun-linux-x64 --outfile="$RUNNER_TEMP/server"
-      - name: Boot smoke test (executable, production posture)
-        env:
-          SMOKE_SERVER_BINARY: ${{ runner.temp }}/server
-        run: bun run smoke
-      - name: The executable refuses a missing or invalid NODE_ENV
-        run: |
-          code=0
-          env -u NODE_ENV timeout --kill-after=5s 30s "$RUNNER_TEMP/server" > "$RUNNER_TEMP/unset.log" 2>&1 || code=$?
-          [ "$code" -eq 1 ] && grep -q '"msg":"startup rejected"' "$RUNNER_TEMP/unset.log" || exit 1
-          code=0
-          NODE_ENV=staging timeout --kill-after=5s 30s "$RUNNER_TEMP/server" > "$RUNNER_TEMP/staging.log" 2>&1 || code=$?
-          cat "$RUNNER_TEMP/staging.log"
-          [ "$code" -eq 1 ] && grep -q '"msg":"startup rejected"' "$RUNNER_TEMP/staging.log"
-      - name: Boot time, memory and SIGTERM, executable against source
-        # The executable runs from an empty directory with `node_modules`
-        # moved away, so nothing it needs can come from the checkout. Ready
-        # means the first answer from a route that touches no database, since
-        # `DATABASE_URL` is unreachable here. The transpiler cache is off as in
-        # the `oven/bun` image. Spot figures from a shared runner, alternating
-        # order; the SVG worker never starts here.
-        run: |
-          export PORT=3997 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
-          checkout=$PWD
-          mkdir -p "$RUNNER_TEMP/empty" "$RUNNER_TEMP/hidden"
-          trap 'kill -KILL "${pid:-}" 2> /dev/null || true' EXIT
-          measure() {
-            label=$1
-            shift
-            log="$RUNNER_TEMP/$label.log"
-            start=$(date +%s%N)
-            "$@" > "$log" 2>&1 &
-            pid=$!
-            deadline=$((SECONDS + 60))
-            until [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/health/storage")" != 000 ]; do
-              if ! kill -0 "$pid" 2> /dev/null || [ "$SECONDS" -ge "$deadline" ]; then
-                cat "$log"
-                return 1
-              fi
-              sleep 0.05
-            done
-            ready=$((($(date +%s%N) - start) / 1000000))
-            sleep 3
-            rss=$(awk '/^VmRSS/ { print int($2 / 1024) }' "/proc/$pid/status")
-            kill -TERM "$pid"
-            (sleep 60 && kill -KILL "$pid" 2> /dev/null) &
-            watchdog=$!
-            code=0
-            wait "$pid" || code=$?
-            kill "$watchdog" 2> /dev/null || true
-            echo "$label: answered after $ready ms, VmRSS $rss MiB 3 s later, SIGTERM exit $code" | tee -a "$GITHUB_STEP_SUMMARY"
-            if [ "$code" -ne 0 ] || ! grep -q '"msg":"server stopped"' "$log"; then
-              cat "$log"
-              return 1
-            fi
-          }
-          executable() {
-            mv "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/hidden/root"
-            if [ -d "$checkout/node_modules" ]; then mv "$checkout/node_modules" "$RUNNER_TEMP/hidden/back-end"; fi
-            cd "$RUNNER_TEMP/empty"
-            measure "executable-$1" "$RUNNER_TEMP/server"
-            cd "$checkout"
-            mv "$RUNNER_TEMP/hidden/root" "$GITHUB_WORKSPACE/node_modules"
-            if [ -d "$RUNNER_TEMP/hidden/back-end" ]; then mv "$RUNNER_TEMP/hidden/back-end" "$checkout/node_modules"; fi
-          }
-          from_source() {
-            measure "source-$1" bun --bun server.ts
-          }
-          for trial in 1 2 3 4; do
-            if [ $((trial % 2)) -eq 1 ]; then
-              executable "$trial"
-              from_source "$trial"
-            else
-              from_source "$trial"
-              executable "$trial"
-            fi
-          done
-
-  # `lint` type-checks first, which is also the check on `@app/shared` as this
-  # app compiles it: another target, and no `noUncheckedIndexedAccess`. Then
-  # ESLint, the CSS browserslist audit and the generated icon bundle.
-  # `bun run test` is `tests/` plus the theme tests under `scripts/lib/`, the
-  # per-theme contrast gate among them.
-  front-end:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: apps/front-end
-    env:
-      NEXT_PUBLIC_ENABLED_OTP_CHANNELS: email
-      NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - working-directory: ${{ github.workspace }}
-        run: bun install --frozen-lockfile
-      - name: Lint
-        run: bun run lint
-      - name: Format
-        run: bun run format:check
-      - name: The committed web manifest matches its source
-        run: bun --bun scripts/generate-manifest.ts && git diff --exit-code -- public/manifest.json
-      - name: Tests
-        run: bun run test
-
-  # The only production build of the front-end before Coolify's. `next build`
-  # is where a bundler-only failure, an inline script the CSP would block
-  # (`postbuild`) and an export stylesheet outside the browserslist show, and
-  # the image is where a file the Dockerfile does not copy does.
-  front-end-image:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build the front-end image
-        # Throwaway public values: `next build` refuses missing origins.
-        run: |
-          docker build --file apps/front-end/Dockerfile --tag front-end:ci \
-            --build-arg NEXT_PUBLIC_URL=https://app.example.invalid \
-            --build-arg NEXT_PUBLIC_API_URL=https://app.example.invalid \
-            --build-arg NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA \
-            --build-arg NEXT_PUBLIC_ENABLED_OTP_CHANNELS=email \
-            --build-arg NEXT_PUBLIC_ENABLED_2FA_METHODS=totp,backup_code \
-            .
-      - name: It serves a page, its script and the production policy, as a non-root user
-        # `/robots.txt` is Coolify's health check. The script proves
-        # `.next/static`, which the server answers a page without.
-        run: |
-          set -euo pipefail
-          test "$(docker run --rm --entrypoint id front-end:ci -u)" = 1000
-          docker run -d --name web front-end:ci
-          trap 'docker logs web' EXIT
-          for _ in $(seq 1 60); do
-            if docker exec web curl -fsS -m 5 -o /dev/null http://127.0.0.1:3000/robots.txt 2> /dev/null; then break; fi
-            sleep 1
-          done
-          docker exec web curl -fsS -m 5 -o /dev/null http://127.0.0.1:3000/robots.txt
-          docker exec web curl -sS -i -m 10 http://127.0.0.1:3000/dash/sign-in > "$RUNNER_TEMP/page.txt"
-          head -n 1 "$RUNNER_TEMP/page.txt" | grep -F ' 200'
-          grep -i '^content-security-policy: .*script-src .*sha256-' "$RUNNER_TEMP/page.txt"
-          script=$(grep -oE '/_next/static/[^"]+\.js' "$RUNNER_TEMP/page.txt" | sort -u | sed -n 1p)
-          test -n "$script"
-          docker exec web curl -fsS -m 10 -o /dev/null "http://127.0.0.1:3000$script"
-
-  # The database-backed tiers, one runner each: run in sequence they took as long
-  # as every other job together several times over, and a failure in one hid the
-  # results of the next. Apart from `verify` because they need a PostgreSQL
-  # service container, and so that a lint failure and an integration failure are
-  # two separate signals.
+  # The database-backed tiers. `integration` is the longest job here, so
+  # nothing else goes into it. `process` and `matrix` together end well before
+  # it, so they share a runner; both run whichever fails, because a failure in
+  # one must not hide the other's results.
+  #
+  # Splitting `integration` itself over two runners would take a merge of what
+  # it judges as a whole: the coverage behind the floor below and the list of
+  # declared answers no test produced (`tests/helpers/response-coverage.ts`).
+  # Four workers (`TEST_WORKERS`) stay right for a private repository's two
+  # processors: measured on two, two workers took 1.7 times as long, and six or
+  # eight gained nothing.
   #
   # Nothing here is preserved between runs: the container dies with the runner
   # VM, so a destructive suite has nothing to damage and needs no cleanup logic.
   # The harness still provisions and drops its own databases, because the same
   # command has to be safe on a developer machine where that is not true.
   tests:
-    name: tests (${{ matrix.tier }})
+    name: tests (${{ matrix.tiers }})
     strategy:
       # Every tier reports, whichever fails first.
       fail-fast: false
@@ -486,18 +345,19 @@ jobs:
           # Coverage on this tier alone: the floor below describes it. The
           # reporters come from `bunfig.toml`, which wins over
           # `--coverage-reporter` on the command line (measured).
-          - tier: integration
+          - tiers: integration
+            report: integration
             coverage: --coverage
-          # Every test here owns a real socket, a real child process or a real
-          # signal. It is also the tier where the win32-skipped cases run.
-          - tier: process
-          # The ONLY tier that boots the disabled, TOTP-only, backup-only,
-          # passkey-only, OTP-email and OTP-WhatsApp configurations, each of
-          # which is decided at MODULE LOAD and therefore unreachable from any
-          # other tier.
-          - tier: matrix
+          # In `process` every test owns a real socket, a real child process or
+          # a real signal. It is also the tier where the win32-skipped cases
+          # run. `matrix` is the ONLY tier that boots the disabled, TOTP-only,
+          # backup-only, passkey-only, OTP-email and OTP-WhatsApp
+          # configurations, each of which is decided at MODULE LOAD and
+          # therefore unreachable from any other tier.
+          - tiers: process matrix
+            report: process-matrix
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: apps/back-end
@@ -542,7 +402,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Generate throwaway secrets
-        # As in `verify`, so CI supplies secrets one way only, although these
+        # As in `unit`, so CI supplies secrets one way only, although these
         # tiers run as development, where no placeholder is refused.
         run: |
           key() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '='; }
@@ -559,17 +419,21 @@ jobs:
         # The harness migration builds the test template, so no separate migrate
         # step can drift from the schema used by the tests.
         env:
-          TIER: ${{ matrix.tier }}
+          TIERS: ${{ matrix.tiers }}
           COVERAGE: ${{ matrix.coverage }}
-        run: >-
-          bun run "test:$TIER" --
-          --reporter=junit --reporter-outfile="reports/junit-$TIER.xml"
-          ${COVERAGE:+"$COVERAGE"}
+        run: |
+          code=0
+          for tier in $TIERS; do
+            bun run "test:$tier" -- \
+              --reporter=junit --reporter-outfile="reports/junit-$tier.xml" \
+              ${COVERAGE:+"$COVERAGE"} || code=$?
+          done
+          exit "$code"
       - name: Publish test reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: junit-${{ matrix.tier }}
+          name: junit-${{ matrix.report }}
           # One file per child `bun test`: the tier, or each of its rows.
           path: apps/back-end/reports/junit-*.xml
           if-no-files-found: warn
@@ -581,14 +445,14 @@ jobs:
         # Bun's own `coverageThreshold` cannot express this floor: it is applied
         # per FILE on 1.4.X, and this repository has files a given tier
         # legitimately never loads. See the script's header.
-        if: matrix.tier == 'integration'
+        if: matrix.coverage
         run: bun scripts/check-coverage.ts
 
   # A `test.if` case is decided by load-time configuration, so one that every
   # configuration row skips leaves every tier green. Needs no install: the
   # script imports nothing outside the repository.
   skipped-tests:
-    needs: [verify, tests]
+    needs: [unit, tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -606,20 +470,3 @@ jobs:
           path: apps/back-end/reports
       - name: Every conditional test runs somewhere
         run: bun run check:skipped-tests
-
-  workflows:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@3c2e0cf82a5b2e5249f0d3635a4d83d0ae861518 # v4.2.5
-      - name: Lint workflows
-        run: actionlint
-      - name: Workflow security
-        # Online, unlike the hook: the audits for a vulnerable, impersonated or
-        # stale action need GitHub's API.
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: zizmor --no-progress .github/workflows

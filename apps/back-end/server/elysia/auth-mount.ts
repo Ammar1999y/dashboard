@@ -17,7 +17,7 @@
  * handler that checks its own token would drift from both.
  */
 import type { GatedApp } from '@/app';
-import type { RoutePrefix, Routing } from '@/lib/http/routing';
+import type { RoutePrefix, RoutePrefixPath, Routing } from '@/lib/http/routing';
 
 import { auth } from '@/lib/auth';
 import { betterAuthServes } from '@/lib/auth/allowed-paths';
@@ -36,6 +36,15 @@ import {
 } from '@/lib/http/response-check';
 
 const responseCheck = responseCheckMode();
+
+/**
+ * ⚠️ Not where a challenge serves too: a session of one's own would then buy
+ * guesses at somebody else's second factor.
+ */
+const COUNTED_BY_SESSION: ReadonlySet<RoutePrefixPath['session']> = new Set([
+  'session',
+  'optional',
+]);
 
 /**
  * `auth.handler` on `forwarded`, with any cookie its hooks queued on that
@@ -78,6 +87,8 @@ export function mountAuthPrefix(
           scope: known
             ? allowlistedPathScope(`${prefix.prefix}${known.path}`)
             : UNKNOWN_PREFIX_SCOPE,
+          signedIn:
+            known !== undefined && COUNTED_BY_SESSION.has(known.session),
         }
       );
       // `routeMiss`, not a plain 404: bindings live under this prefix too

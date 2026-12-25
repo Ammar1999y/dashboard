@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Stands in for rclone: `remote:path` is a folder under $FAKE_STORE. Only what
+# scripts/backup uses, and only as rclone documents it (exit 3: no such folder).
+set -euo pipefail
+echo "rclone $*" >>"$FAKE_LOG"
+at() { [[ $1 == *:* && $1 != ?:/* ]] && echo "$FAKE_STORE/${1/://}" || echo "$1"; }
+verb=$1
+shift
+[[ ${FAKE_RCLONE_FAILS:-} != "$verb" ]] || { echo "rclone: refused" >&2; exit 1; }
+only=all size='' backup_dir='' dry='' max=''
+paths=()
+while (($#)); do
+  case $1 in
+    --files-only) only=files ;;
+    --dirs-only) only=dirs ;;
+    --format) size=$2; shift ;;
+    --backup-dir) backup_dir=$(at "$2"); shift ;;
+    --max-delete) max=$2; shift ;;
+    --dry-run) dry=yes ;;
+    --*) ;;
+    *) paths+=("$(at "$1")") ;;
+  esac
+  shift
+done
+from=${paths[0]}
+to=${paths[1]:-}
+case $verb in
+  lsf)
+    [[ -e $from ]] || exit 3
+    if [[ -n $size ]]; then stat -c %s "$from"; exit; fi
+    for entry in "$from"/*; do
+      if [[ -d $entry && $only != files ]]; then echo "${entry##*/}/"; fi
+      if [[ -f $entry && $only != dirs ]]; then echo "${entry##*/}"; fi
+    done
+    ;;
+  copyto)
+    mkdir -p "${to%/*}"
+    if [[ ${FAKE_CUT:-} ]]; then head -c 3 "$from" >"$to"; else cp "$from" "$to"; fi
+    ;;
+  deletefile) rm "$from" ;;
+  purge) rm -r "$from" ;;
+  copy)
+    [[ -d $from ]] || exit 3
+    [[ -n $dry ]] && exit 0
+    mkdir -p "$to"
+    cp -rn "$from/." "$to/" || true
+    ;;
+  sync)
+    [[ -d $from ]] || exit 3
+    mkdir -p "$to"
+    gone=()
+    for entry in "$to"/*; do
+      if [[ -f $entry && ! -e $from/${entry##*/} ]]; then gone+=("$entry"); fi
+    done
+    ((${#gone[@]} <= max)) || { echo "max-delete threshold reached" >&2; exit 7; }
+    for entry in "${gone[@]}"; do mkdir -p "$backup_dir"; mv "$entry" "$backup_dir/"; done
+    cp -r "$from/." "$to/"
+    ;;
+  *) echo "rclone stand-in: $verb" >&2; exit 2 ;;
+esac

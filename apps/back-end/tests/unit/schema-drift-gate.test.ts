@@ -15,6 +15,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 const WORKSPACE_ROOT = path.join(import.meta.dir, '..', '..');
 const SCRIPT = path.join(WORKSPACE_ROOT, 'scripts', 'check-schema-drift.ts');
@@ -65,27 +66,33 @@ function snapshotName(position: number): string {
 }
 
 /** The schema a snapshot records, without the ids that chain it to its parent. */
-function shapeOf(entry: JournalEntry): string {
+function shapeOf(entry: JournalEntry): Record<string, unknown> {
   const snapshot = readJson(
     path.join(DRIZZLE_DIR, 'meta', snapshotName(entry.idx))
   );
   if (typeof snapshot !== 'object' || snapshot === null)
     throw new Error(`${snapshotName(entry.idx)} is not an object.`);
-  return JSON.stringify(
+  return Object.fromEntries(
     Object.entries(snapshot).filter(([key]) => key !== 'id' && key !== 'prevId')
   );
 }
 
 /**
  * The position of the newest migration that changes the schema. A hand-written
- * (`--custom`) migration repeats its parent's snapshot, so dropping one leaves
- * generate nothing to restore and would exercise the passing path instead.
+ * (`--custom`) migration repeats its parent's snapshot, its keys in another
+ * order, so dropping one leaves generate nothing to restore and would exercise
+ * the passing path instead.
  */
 function newestSchemaMigration(entries: JournalEntry[]): number {
-  for (let position = entries.length - 1; position > 0; position--) {
+  for (let position = entries.length - 1; position >= 0; position--) {
     const entry = entries[position];
     const parent = entries[position - 1];
-    if (entry && parent && shapeOf(entry) !== shapeOf(parent)) return position;
+    // The first has no parent and creates everything.
+    if (
+      entry &&
+      (!parent || !isDeepStrictEqual(shapeOf(entry), shapeOf(parent)))
+    )
+      return position;
   }
   throw new Error('No migration in db/drizzle/ changes the schema.');
 }

@@ -4,7 +4,7 @@
  * `bun test <path>` treats its positional arguments as filename FILTERS, not
  * paths. Measured: with `bun test scripts/probe/local`, a failing test file
  * outside that directory was skipped and the run still exited 0 — so `bun run
- * test`, `ci.yml:34` and `lefthook.yml:57` all reported success while a whole
+ * test`, the CI job and the hook all reported success while a whole
  * directory of tests had never executed. `bunfig.toml`'s `root` fixes the bare
  * `bun test` case; this fixes the case the tier scripts create, where a file in
  * `tests/` that is in no tier is silently in no run.
@@ -129,10 +129,10 @@ describe('tests/ layout', () => {
 
   test('every support file that is not a helper is `_`-prefixed', () => {
     // `fixtures/` holds child scripts a test spawns. A file there without the
-    // underscore reads as a test that never runs.
+    // underscore reads as a test that never runs. A folder's own underscore
+    // covers what is in it: `_backup-tools` holds commands, named as they are run.
     const wrong = everyFile.filter(
-      (rel) =>
-        rel.startsWith('fixtures/') && !path.basename(rel).startsWith('_')
+      (rel) => rel.startsWith('fixtures/') && !rel.includes('/_')
     );
     expect(wrong).toEqual([]);
   });
@@ -253,6 +253,52 @@ await resetTables();`;
         `tier "${tier}" is empty, so its script would run nothing`
       ).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('what the preloads load', () => {
+  const ROOT = path.join(TESTS_ROOT, '..');
+  const transpiler = new Bun.Transpiler({ loader: 'ts' });
+
+  /** Every project file `entry` imports statically, which runs before its body. */
+  function loadedBefore(entry: string): Set<string> {
+    const seen = new Set<string>();
+    const queue = [path.join(TESTS_ROOT, entry)];
+    for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
+      const rel = path.relative(ROOT, file).replaceAll('\\', '/');
+      if (seen.has(rel)) continue;
+      seen.add(rel);
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- a path resolved from this repository's own imports
+      const source = readFileSync(file, 'utf8');
+      for (const { kind, path: specifier } of transpiler.scanImports(source)) {
+        if (kind !== 'import-statement') continue;
+        const target = Bun.resolveSync(specifier, path.dirname(file));
+        if (path.isAbsolute(target) && !target.includes('node_modules'))
+          queue.push(target);
+      }
+    }
+    return seen;
+  }
+
+  /**
+   * Both modules read the environment at load. Loaded before the preload has
+   * set it, they hold the developer's own database and limiter files for the
+   * whole run.
+   */
+  test.each(['helpers/preload-base.ts', 'helpers/preload-database.ts'])(
+    '%s loads neither the environment nor the database client',
+    (entry) => {
+      const loaded = loadedBefore(entry);
+      expect(loaded.size).toBeGreaterThan(1);
+      expect([...loaded]).not.toContain('lib/env.server.ts');
+      expect([...loaded]).not.toContain('db/index.ts');
+    }
+  );
+
+  test('the walk sees an import several files away', () => {
+    expect([...loadedBefore('../lib/http/pre-auth.ts')]).toContain(
+      'lib/env.server.ts'
+    );
   });
 });
 

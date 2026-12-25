@@ -80,3 +80,10 @@ test('hashes run one at a time across concurrent callers', async () => {
   await Promise.all([tracked(), tracked(), tracked()]);
   expect(peak).toBe(1);
 });
+
+test('a password is hashed at the cost production pays, which only the code sets', async () => {
+  // The tiers with a database hash cheaply (`tests/helpers/password-cost.ts`);
+  // this tier loads no such preload.
+  const stored = await hashPassword(PASSWORD);
+  expect(stored).toContain(':$argon2id$v=19$m=65536,t=3,p=4$');
+});

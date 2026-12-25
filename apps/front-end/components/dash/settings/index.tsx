@@ -22,6 +22,7 @@ import { Form } from '@/components/form/form';
 import { FormTabs } from '@/components/form/tabs/form-tabs';
 
 import { FormHeader } from '../shared/form-header';
+import { UnsavedGuard } from '../shared/unsaved-guard';
 import { getSettings, saveSettings } from './endpoint';
 import { SETTINGS_TABS } from './tabs';
 
@@ -51,6 +52,8 @@ const SettingsForm = memo(({ record }: { record: SettingsClient | null }) => {
     defaultValues: toSettingsForm(record),
   });
 
+  const { getValues, reset } = methods;
+
   const lastUpdated = useMemo(
     () => formatDateTime(record?.updatedAt),
     [record?.updatedAt]
@@ -58,11 +61,15 @@ const SettingsForm = memo(({ record }: { record: SettingsClient | null }) => {
 
   const onSubmit = useCallback(
     async (data: SettingsOutput) => {
+      // The form stays open: what it holds is what a later edit is told from.
+      const markSaved = () =>
+        reset(getValues(), { keepValues: true, keepFieldsRef: true });
       const result = await api(
         saveSettings,
         { body: data },
         {
           onSuccess: (saved) => {
+            markSaved();
             queryClient.setQueryData<SettingsClient>(SETTINGS_KEY, {
               ...data,
               ...saved,
@@ -70,6 +77,7 @@ const SettingsForm = memo(({ record }: { record: SettingsClient | null }) => {
           },
           // Only a first save leaves the row's id unknown, so only it refetches.
           onUnreadAnswer: async () => {
+            markSaved();
             const stored = queryClient.getQueryData<SettingsClient | null>(
               SETTINGS_KEY
             );
@@ -88,11 +96,12 @@ const SettingsForm = memo(({ record }: { record: SettingsClient | null }) => {
 
       toast.success(result.message);
     },
-    [queryClient]
+    [getValues, queryClient, reset]
   );
 
   return (
     <Form methods={methods} onSubmit={onSubmit}>
+      <UnsavedGuard />
       <FormHeader
         title='إعدادات الموقع'
         cancelHref='/dash'

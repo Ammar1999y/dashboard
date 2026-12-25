@@ -57,14 +57,17 @@ export const FileCard = memo(
               className='h-full w-full object-cover transition-transform duration-300 group-hover:scale-105'
             />
           ) : (
-            <Icon icon={getFileIcon(facts)} className='size-8 opacity-60' />
+            <Icon
+              icon={getFileIcon(facts)}
+              className='size-8 opacity-60 touch:-translate-y-14'
+            />
           )}
 
           <div
             className={cn(
               'absolute inset-0 flex flex-col justify-between bg-black/60 p-3',
               !isDragOverlay &&
-                'opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100'
+                'opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100 touch:bg-black/40 touch:opacity-100'
             )}
           >
             <div className='flex items-center justify-between'>

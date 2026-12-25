@@ -36,6 +36,7 @@
     "smoke": "bun scripts/smoke.ts",
     "check:runtime": "bun ../../scripts/require-bun.mjs",
     "preflight:credentials": "bun scripts/check-password-peppers.ts",
+    "preflight:storage": "bun scripts/check-storage.ts",
     "preflight:two-factor": "bun scripts/check-two-factor-rollout.ts",
     "test:matrix": "bun tests/helpers/run.ts matrix"
   },

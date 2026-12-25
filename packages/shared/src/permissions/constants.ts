@@ -30,7 +30,8 @@ export const ROLE_SCOPE = {
  *
  * ⚠️ Adding an entry requires a generated migration — `bun run db:generate`,
  * gated by `bun run check:schema-drift`. Without it the first permission write
- * for the new page fails with PostgreSQL `22P02`.
+ * for the new page fails with PostgreSQL `22P02`. `db:migrate` then gives the
+ * page to the system roles; every other role gets it on the permissions page.
  */
 export const DASHBOARD_PAGE_NAMES = [
   'home',

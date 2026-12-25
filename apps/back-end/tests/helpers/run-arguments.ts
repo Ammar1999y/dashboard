@@ -32,6 +32,34 @@ export type ForwardedArguments =
   { flags: string[]; names: string[] } | { refused: string };
 
 /**
+ * The tier's files the given names pick, by any part of the file's name, or its
+ * whole path. A name that picks none is refused: left to `bun test` it would be
+ * a filter that matches nothing beside others that do.
+ */
+export function narrowedFiles(
+  names: readonly string[],
+  tier: string,
+  testFiles: Iterable<string>
+): { files: string[] } | { refused: string } {
+  const files = [...testFiles].map((file) => file.replaceAll('\\', '/'));
+  const root = `tests/${tier}/`;
+  const wanted = names.map((name) => {
+    const plain = name.replaceAll('\\', '/');
+    return plain.includes(root)
+      ? plain.slice(plain.lastIndexOf(root))
+      : root + plain;
+  });
+  const missing = names.filter(
+    (_, index) => !files.some((file) => file.includes(wanted[index] ?? ''))
+  );
+  if (missing.length > 0)
+    return { refused: `no file of ${root} matches: ${missing.join(', ')}` };
+  return {
+    files: files.filter((file) => wanted.some((one) => file.includes(one))),
+  };
+}
+
+/**
  * Forwarded arguments split into `bun test` flags and file names.
  *
  * A value-taking flag must carry its value as `--flag=value`. Given apart, the
@@ -44,7 +72,7 @@ export function splitForwardedArguments(
   if (forwarded.some((argument) => argument.startsWith('--files-from=')))
     return {
       refused:
-        'run.ts selects files by tier. Pass one file name to narrow the selection.',
+        'run.ts selects files by tier. Pass file names to narrow the selection.',
     };
   const bare = forwarded.filter((argument) =>
     BUN_TEST_VALUE_FLAGS.includes(argument)

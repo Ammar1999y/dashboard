@@ -57,14 +57,22 @@ function useTooltipOpen(delayDuration: number) {
 
 function Tooltip({
   delayDuration = 0,
+  suppressed = false,
   ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Root>) {
+}: React.ComponentProps<typeof TooltipPrimitive.Root> & {
+  /** Shut while the trigger's own panel is open: Escape is that panel's. */
+  suppressed?: boolean;
+}) {
   const { open, actions } = useTooltipOpen(delayDuration);
 
   return (
     <TooltipPrimitive.Provider data-slot='tooltip-provider'>
       <TooltipActionsContext.Provider value={actions}>
-        <TooltipPrimitive.Root open={open} data-slot='tooltip' {...props} />
+        <TooltipPrimitive.Root
+          open={open && !suppressed}
+          data-slot='tooltip'
+          {...props}
+        />
       </TooltipActionsContext.Provider>
     </TooltipPrimitive.Provider>
   );
@@ -144,13 +152,15 @@ function TooltipContent({
  */
 function LabelTooltip({
   label,
+  suppressed,
   children,
 }: {
   label: string;
+  suppressed?: boolean;
   children: React.ReactElement;
 }) {
   return (
-    <Tooltip>
+    <Tooltip suppressed={suppressed}>
       <TooltipTrigger asChild aria-label={label}>
         {children}
       </TooltipTrigger>

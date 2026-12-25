@@ -26,9 +26,20 @@
     var(--spacing) * 4 + env(safe-area-inset-top)
   );
 
+  --viewport-height: 100vh;
   --dialog-max-height: calc(
-    100vh - 40px - env(safe-area-inset-bottom) - env(safe-area-inset-top)
+    var(--viewport-height) - 40px - env(safe-area-inset-bottom) -
+      env(safe-area-inset-top)
   );
+
+  /* The header is sticky: what the keyboard focuses must not stop under it. */
+  scroll-padding-top: var(--layout-header-height);
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --viewport-height: 100dvh;
+  }
 }
 
 @media (min-width: 768px) {

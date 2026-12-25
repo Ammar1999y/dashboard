@@ -11,6 +11,7 @@ import {
   FILES_NOMINATIVE,
   ITEMS,
   ITEMS_NOMINATIVE,
+  MINUTES,
   OTHER_RECORDS,
   SECONDS,
   SESSIONS,
@@ -75,8 +76,9 @@ export const MSG_TRUST_DEVICE_FAILED =
   'تم تسجيل الدخول، لكن تعذّر حفظ هذا الجهاز كجهاز موثوق';
 export const MSG_RESEND_IN = (seconds: number) =>
   `إعادة الإرسال بعد ${countOf(seconds, SECONDS)}`;
+/** A refused sign-in may wait a quarter of an hour, too long to read in seconds. */
 export const MSG_SUBMIT_AGAIN_IN = (seconds: number) =>
-  `أعد المحاولة بعد ${countOf(seconds, SECONDS)}`;
+  `أعد المحاولة بعد ${seconds > 60 ? countOf(Math.ceil(seconds / 60), MINUTES) : countOf(seconds, SECONDS)}`;
 export const MSG_OAUTH_EXPIRED =
   'انتهت مهلة تسجيل الدخول بحساب Google، أو بدأت من متصفح آخر. ابدأ من جديد.';
 export const MSG_OAUTH_FAILED =
@@ -100,6 +102,8 @@ export const MSG_PASSKEY_ALREADY_REGISTERED =
   'مفتاح المرور لهذا الجهاز مسجّل بالفعل';
 export const MSG_PASSKEY_FAILED =
   'تعذّر إكمال العملية على هذا الجهاز. أعد المحاولة أو استخدم جهازاً آخر';
+export const MSG_CAPTCHA_FAILED =
+  'تعذّر التحقق في هذا المتصفح. أعد المحاولة أو استخدم متصفحاً آخر.';
 export const MSG_REAUTH_DESCRIPTION =
   'هذا إجراء حساس. أكّد هويتك للمتابعة، ولن يُطلب منك ذلك مجدداً لفترة قصيرة.';
 export const MSG_CURRENT_PASSWORD_OPTIONAL =
@@ -172,29 +176,29 @@ export const MSG_PASSWORD_REQUIREMENTS = {
 
 export const MSG_TITLE_REQUIRED = 'العنوان مطلوب';
 export const MSG_TITLE_TOO_LONG = (max: number) =>
-  `العنوان يجب أن لا يتجاوز ${countOf(max, CHARACTERS)}`;
+  `العنوان يجب ألا يتجاوز ${countOf(max, CHARACTERS)}`;
 export const MSG_LINK_REQUIRED = 'الرابط مطلوب';
 export const MSG_LINK_TOO_LONG = (max: number) =>
-  `الرابط يجب أن لا يتجاوز ${countOf(max, CHARACTERS)}`;
+  `الرابط يجب ألا يتجاوز ${countOf(max, CHARACTERS)}`;
 export const MSG_KEY_REQUIRED = 'المفتاح مطلوب';
 export const MSG_COLOR_INVALID = 'قم بإدخال لون صحيح';
 export const MSG_SLUG_TOO_LONG = 'الـ slug طويل جداً';
 export const MSG_SLUG_INVALID_CHARACTERS = 'الـ slug يحتوي على أحرف غير مسموحة';
 export const MSG_SLUG_DIGITS_ONLY = 'الـ slug لا يمكن أن يكون أرقاماً فقط';
 
-export const MSG_ROWS_DUPLICATE_ID = 'العناصر يجب أن لا تتكرر';
-export const MSG_ROWS_DUPLICATE_KEY = 'المفتاح يجب أن لا يتكرر';
+export const MSG_ROWS_DUPLICATE_ID = 'العناصر يجب ألا تتكرر';
+export const MSG_ROWS_DUPLICATE_KEY = 'المفتاح يجب ألا يتكرر';
 export const MSG_LIST_TOO_LONG = (max: number) =>
   `تجاوزت أكبر عدد للعناصر، وهو ${countOf(max, ITEMS_NOMINATIVE)}`;
 
 export const MSG_SITE_TITLE_TOO_LONG = (max: number) =>
-  `عنوان الموقع يجب أن لا يتجاوز ${countOf(max, CHARACTERS)}`;
+  `عنوان الموقع يجب ألا يتجاوز ${countOf(max, CHARACTERS)}`;
 export const MSG_SITE_DESCRIPTION_TOO_LONG = (max: number) =>
-  `وصف الموقع يجب أن لا يتجاوز ${countOf(max, CHARACTERS)}`;
+  `وصف الموقع يجب ألا يتجاوز ${countOf(max, CHARACTERS)}`;
 export const MSG_FOOTER_DESCRIPTION_TOO_LONG = (max: number) =>
-  `وصف الفوتر يجب أن لا يتجاوز ${countOf(max, CHARACTERS)}`;
+  `وصف الفوتر يجب ألا يتجاوز ${countOf(max, CHARACTERS)}`;
 export const MSG_COPYRIGHT_TOO_LONG = (max: number) =>
-  `نص الحقوق يجب أن لا يتجاوز ${countOf(max, CHARACTERS)}`;
+  `نص الحقوق يجب ألا يتجاوز ${countOf(max, CHARACTERS)}`;
 export const MSG_FONT_NAME_TOO_LONG = 'اسم الخط طويل جداً';
 
 export const MSG_LETTER_SPACING_INVALID = 'تباعد الأحرف يجب أن يكون رقماً';
@@ -428,6 +432,8 @@ export const MSG_UPLOAD_BATCH_DONE = (done: number, failed: number) => {
   if (done === 0) return `تعذّر رفع ${countOf(failed, FILES)}.`;
   return `رُفع ${countOf(done, FILES_NOMINATIVE)} وتعذّر رفع ${countOf(failed, FILES)}.`;
 };
+export const MSG_UNSAVED_LEAVE =
+  'لديك تغييرات لم تُحفظ. هل تريد مغادرة الصفحة؟';
 export const MSG_UPLOADS_LEAVE =
   'الرفع جارٍ، ومغادرة الصفحة توقفه وما لم يُرفع لا يُحفظ. هل تريد المغادرة؟';
 

@@ -78,7 +78,7 @@ const PhoneRequestForm = memo(
         if ('otpSent' in result.data) onSent(body.newPhoneNumber, body.channel);
         else {
           cachePhoneCommitted(queryClient, userId, body.newPhoneNumber);
-          methods.reset();
+          methods.reset(undefined, { keepFieldsRef: true });
           onChanged();
         }
       },

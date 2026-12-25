@@ -23,6 +23,11 @@ import { logSanitized } from '@/utils/log';
 
 import { auth } from '..';
 import { liveSessionCondition } from './live';
+import {
+  likelySessionKey,
+  rememberRefusedSession,
+  signedSessionToken,
+} from './refused';
 
 export type AuthSession = NonNullable<
   Awaited<ReturnType<typeof auth.api.getSession>>
@@ -30,6 +35,25 @@ export type AuthSession = NonNullable<
 
 function loginRequired(): CustomError {
   return new CustomError(MSG_LOGIN_REQUIRED, HTTP_STATUS.UNAUTHORIZED);
+}
+
+const readSignedToken = createAuthMiddleware((ctx) => signedSessionToken(ctx));
+const refuseToken = createAuthMiddleware((ctx) => rememberRefusedSession(ctx));
+
+async function rememberRefused(headers: Headers): Promise<void> {
+  const input = { headers, context: await auth.$context };
+  await refuseToken(input);
+}
+
+/** `likelySessionKey` of a request, before any store is read; null without a signed token. */
+export async function requestSessionKey(
+  headers: Headers
+): Promise<string | null> {
+  if (!(await presentsSessionToken(headers))) return null;
+  // How the library invokes its hooks; the input type omits `context`.
+  const input = { headers, context: await auth.$context };
+  const token = await readSignedToken(input);
+  return token && likelySessionKey(token);
 }
 
 /**
@@ -60,6 +84,7 @@ export async function authenticatedSession(
     const expiries = refusedReadCookies(error);
     if (!expiries) throw error;
     queueResponseCookies(headers, expiries);
+    await rememberRefused(headers);
     throw loginRequired();
   }
   queueResponseCookies(
@@ -68,7 +93,10 @@ export async function authenticatedSession(
   );
   const session = read.response;
   const userId = validID(session?.user.id);
-  if (!session || !userId) throw loginRequired();
+  if (!session || !userId) {
+    await rememberRefused(headers);
+    throw loginRequired();
+  }
   return { session, userId };
 }
 
@@ -111,6 +139,7 @@ async function sessionRefused(headers: Headers): Promise<CustomError> {
   const input = { headers, context: await auth.$context };
   const expiries = await expireSessionCookies(input);
   queueResponseCookies(headers, parseSetCookieHeaders(expiries));
+  await rememberRefused(headers);
   return loginRequired();
 }
 

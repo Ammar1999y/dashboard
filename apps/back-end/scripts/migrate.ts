@@ -2,7 +2,7 @@
    this tool's result contract, which is the case the rule excepts */
 /**
  * `bun run db:migrate`: applies every pending migration to `DATABASE_URL`, in
- * three phases under one advisory lock.
+ * four phases under one advisory lock.
  *
  * **Phase 1: `db/drizzle/`, through `drizzle-orm`'s own migrator.** Not
  * `drizzle-kit migrate`, which connects only through `pg`, `postgres`,
@@ -23,7 +23,11 @@
  * object is already destroyed. A new referrer can only arrive through a
  * migration, so this is where it is caught.
  *
- * **The lock:** both phases read what is pending before their transaction, so
+ * **Phase 4: `grantSystemRoles`** (`lib/permissions/system-grants.ts`): a page
+ * or an action this release added reaches the system roles, which nobody can
+ * edit. The release still serving ignores a page it does not know.
+ *
+ * **The lock:** phases 1 and 2 read what is pending before their transaction, so
  * two concurrent migrators would replay the same DDL. Both ledgers' applied
  * history is checked under it before phase 1 applies anything.
  *
@@ -40,6 +44,7 @@ import type { LedgerSource } from '@/db/migration-ledger';
 import { drizzle } from 'drizzle-orm/bun-sql';
 import { migrate } from 'drizzle-orm/bun-sql/migrator';
 
+import { isDeadlock, isLockNotAvailable } from '@/db/errors';
 import {
   applySqlMigrations,
   assertLedgerPrefix,
@@ -51,6 +56,7 @@ import {
 
 import { referrerContractViolations } from '@/lib/media/referrer-contract';
 import { registeredFileColumns } from '@/lib/media/usage-sources';
+import { grantSystemRoles } from '@/lib/permissions/system-grants';
 
 const WORKSPACE_ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -74,6 +80,36 @@ const client = new SQL(connectionString, { max: 1 });
  * second caller could quietly adopt it.
  */
 const MIGRATION_LOCK_KEY = 8_421_337_104_552_113n;
+
+/** For every wait for a lock but phase 1's. */
+const LOCK_WAIT = '10s';
+/**
+ * Phase 1 changes many tables in one transaction, and a request of the running
+ * release may read some of them in another order, so the two can wait for each
+ * other. Under PostgreSQL's `deadlock_timeout` (1 s) it is always this side
+ * that gives way: it lets go of every table, waits and starts over, and no
+ * request is aborted. The last attempt waits as the rest of the run does, which
+ * is also what makes PostgreSQL cancel an autovacuum in the way.
+ */
+const BRIEF_LOCK_WAIT = '500ms';
+const BRIEF_ATTEMPTS = 20;
+const PAUSE_MS = 1000;
+
+async function applyJournal(run: () => Promise<unknown>): Promise<void> {
+  await client.unsafe(`set lock_timeout = '${BRIEF_LOCK_WAIT}'`);
+  for (let attempt = 1; attempt <= BRIEF_ATTEMPTS; attempt++)
+    try {
+      await run();
+      await client.unsafe(`set lock_timeout = '${LOCK_WAIT}'`);
+      return;
+    } catch (error) {
+      if (!isLockNotAvailable(error) && !isDeadlock(error)) throw error;
+      process.stdout.write('tables in use, trying again ... ');
+      await Bun.sleep(PAUSE_MS);
+    }
+  await client.unsafe(`set lock_timeout = '${LOCK_WAIT}'`);
+  await run();
+}
 
 interface JournalEntry {
   idx: number;
@@ -247,7 +283,7 @@ try {
   // release keeps serving while this runs, and DDL queued behind one of its
   // transactions queues every later query behind itself: failing the deploy is
   // better than stalling the live app.
-  await client`set lock_timeout = '10s'`;
+  await client.unsafe(`set lock_timeout = '${LOCK_WAIT}'`);
 
   const journal = await journalWithHashes();
 
@@ -263,7 +299,10 @@ try {
   console.log(applied ? 'ok' : 'none yet');
 
   process.stdout.write('drizzle migrations ... ');
-  await migrate(drizzle({ client }), { migrationsFolder: DRIZZLE_DIR });
+  const database = drizzle({ client });
+  await applyJournal(() =>
+    migrate(database, { migrationsFolder: DRIZZLE_DIR })
+  );
   console.log('ok');
 
   process.stdout.write('ledger parity ... ');
@@ -285,9 +324,18 @@ try {
     );
   console.log('ok');
 
+  process.stdout.write('system roles ... ');
+  const granted = await grantSystemRoles(database);
+  console.log(
+    granted.length === 0 ? 'ok' : `granted ${[...new Set(granted)].join(', ')}`
+  );
+
   console.log(`\nup to date (${files.length} hand-written file(s) applied).`);
 } catch (error) {
   console.error('\nFAILED:', error instanceof Error ? error.message : error);
+  // Drizzle's own message is the statement alone.
+  if (error instanceof Error && error.cause instanceof Error)
+    console.error('because:', error.cause.message);
   process.exitCode = 1;
 } finally {
   // Before the close, and tolerant of never having been taken: the connection

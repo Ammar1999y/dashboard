@@ -18,20 +18,34 @@ export const HARNESS_PREFIX = 'app_harness_';
 /** Checked against `current_database()`, not against the URL. */
 export const HARNESS_SUFFIX = '_test';
 
+const TEMPLATE_PREFIX = `${HARNESS_PREFIX}template_`;
+
 /**
  * The migrated source every worker database is cloned from. Reused across runs:
  * creating it costs ~1.6 s and cloning it ~0.5–1.3 s, so re-migrating per run
  * would pay the expensive half every time for no isolation gain.
+ *
+ * One per schema, because worktrees with different migrations share a server:
+ * under one name each run would drop the other's template, or clone it.
  */
-export const TEMPLATE_DATABASE = `${HARNESS_PREFIX}template${HARNESS_SUFFIX}`;
+export function templateDatabaseName(fingerprint: string): string {
+  if (!/^[0-9a-f]{16,}$/.test(fingerprint))
+    throw new Error(`refusing "${fingerprint}" as a schema fingerprint`);
+  return `${TEMPLATE_PREFIX}${fingerprint.slice(0, 16)}${HARNESS_SUFFIX}`;
+}
+
+export function isTemplateDatabase(name: string): boolean {
+  return name.startsWith(TEMPLATE_PREFIX) && name.endsWith(HARNESS_SUFFIX);
+}
 
 /**
  * Table the harness creates inside the template and every clone. Two jobs:
  *
  * - **Ownership marker.** A database matching the name pattern but missing this
  *   table is not one the harness made, so it is left alone rather than dropped.
- * - **Schema fingerprint.** Holds the hash of the migration inputs, so a stale
- *   template is re-created instead of silently serving an old schema.
+ * - **Schema fingerprint.** Holds the hash of the migration inputs once they are
+ *   all applied, so a template whose build was cut short is re-created instead
+ *   of silently serving half a schema.
  *
  * No migration creates it, which is what makes both signals unambiguous.
  */

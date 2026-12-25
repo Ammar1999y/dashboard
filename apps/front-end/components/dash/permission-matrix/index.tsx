@@ -77,7 +77,7 @@ export const PermissionMatrix = memo(
       setValue(FIELD, toPagePermissions(store.getState().levels));
       const unsubscribe = store.subscribe(({ levels }, previous) => {
         if (levels !== previous.levels)
-          setValue(FIELD, toPagePermissions(levels));
+          setValue(FIELD, toPagePermissions(levels), { shouldDirty: true });
       });
       return () => {
         unsubscribe();

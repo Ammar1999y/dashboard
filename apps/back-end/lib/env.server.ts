@@ -9,7 +9,7 @@ import { validateOtpKeyConfiguration } from '@/lib/otp/key';
 import { R2_PRIVATE_BUCKET, R2_PUBLIC_BUCKET } from '@/lib/r2/buckets';
 import { R2_ENDPOINT } from '@/lib/r2/endpoint';
 import { R2_PUBLIC_URL } from '@/lib/r2/public-url';
-import { rateLimitVerdict } from '@/lib/startup';
+import { operationsMonitorVerdict, rateLimitVerdict } from '@/lib/startup';
 
 import { logLine } from '@/utils/log';
 import { missingServerEnvMessage } from '@/utils/missing-env';
@@ -51,6 +51,13 @@ const R2_CREDENTIALS = [
   'R2_SECRET_ACCESS_KEY',
 ] as const;
 
+/** The other R2 variables are trimmed where they are read. */
+const R2_SENT_VERBATIM = [
+  ...R2_CREDENTIALS,
+  'CLOUDFLARE_ZONE_ID',
+  'CLOUDFLARE_CACHE_PURGE_TOKEN',
+] as const;
+
 /**
  * The object-store contract, as rules rather than a flat required list.
  *
@@ -65,6 +72,8 @@ const R2_CREDENTIALS = [
  * - one bucket under both names, where a publish would copy an object onto
  *   itself and then delete the only copy;
  * - an `R2_PUBLIC_URL` that is not an https origin (`lib/r2/public-url.ts`);
+ * - whitespace around a value sent verbatim, which R2 answers with a signature
+ *   or authentication error that names neither the variable nor the cause;
  * - an `R2_ENDPOINT` that is not an origin, or any `R2_ENDPOINT` in production
  *   (`lib/r2/endpoint.ts`).
  *
@@ -112,6 +121,12 @@ function r2ConfigurationErrors(production: boolean): string[] {
       detail:
         'R2_PUBLIC_URL is set without CLOUDFLARE_ZONE_ID and CLOUDFLARE_CACHE_PURGE_TOKEN. Unpublishing or deleting a public file removes the origin object only; a cached edge copy stays readable for its full max-age (one year). Set the purge pair, or confirm this origin is uncached.',
     });
+
+  for (const key of R2_SENT_VERBATIM) {
+    const value = process.env[key];
+    if (value !== value?.trim())
+      errors.push(`${key} has leading or trailing whitespace; remove it`);
+  }
 
   if (publicBucket && privateBucket && publicBucket === privateBucket)
     errors.push(
@@ -268,6 +283,19 @@ function resolveRateLimit(): boolean {
  * module loads, to skip the SQLite probe, the writer lock and the SQLite sweep.
  */
 export const RATE_LIMIT_ENABLED = resolveRateLimit();
+
+function resolveOperationsMonitor(): boolean {
+  const verdict = operationsMonitorVerdict(process.env.OPERATIONS_MONITOR);
+  if (!verdict.ok) throw new Error(verdict.reason);
+  return verdict.enabled;
+}
+
+/**
+ * `OPERATIONS_MONITOR=on`: `GET /api/health/operations` is served, each
+ * scheduled run is recorded in `job_runs` and answers are counted. Off, none of
+ * the three happens.
+ */
+export const OPERATIONS_MONITOR_ENABLED = resolveOperationsMonitor();
 
 /**
  * Directory holding the local SQLite databases.

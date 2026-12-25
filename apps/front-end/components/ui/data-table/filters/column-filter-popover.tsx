@@ -159,7 +159,7 @@ function ColumnFilterPopoverInner<TData extends RowData>({
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
-      <LabelTooltip label='بحث/تصفية'>
+      <LabelTooltip label='بحث/تصفية' suppressed={open}>
         <PopoverTrigger asChild>
           <Button
             type='button'

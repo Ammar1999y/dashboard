@@ -196,7 +196,7 @@ function FilterFacetedSelectInner<TData extends RowData>({
             options={columnMeta?.options}
             placeholder={
               columnMeta?.placeholder ??
-              `اختر ${multiple ? 'خيارات' : 'خيار'}...`
+              `اختر ${multiple ? 'خيارات' : 'خياراً'}...`
             }
           />
         </Button>
@@ -323,7 +323,7 @@ function FilterDateInputInner<TData extends RowData>({
         initialDateFrom={startDate}
         initialDateTo={endDate}
         align='start'
-        placeholder='اختر تاريخ'
+        placeholder='اختر تاريخاً'
         triggerClassName={cn(
           filterTrigger,
           'w-full justify-start',
@@ -342,7 +342,7 @@ function FilterDateInputInner<TData extends RowData>({
       key={filter.id}
       initialDate={startDate}
       align='start'
-      placeholder='اختر تاريخ'
+      placeholder='اختر تاريخاً'
       triggerClassName={cn(
         filterTrigger,
         'w-full justify-start',

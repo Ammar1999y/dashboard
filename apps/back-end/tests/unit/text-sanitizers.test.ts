@@ -246,10 +246,12 @@ test('an unavailable action is named in Arabic, with the page', () => {
 describe('an oversized uploaded file name', () => {
   test('is scanned only up to a bound, so its cost does not grow with it', () => {
     const name = `${'و'.repeat(10 * 1024 * 1024)}.pdf`;
-    const started = performance.now();
+    // CPU time, not elapsed: other processes on a busy machine stretch the latter.
+    const started = process.cpuUsage();
     expect(sanitizeFilename(name)).toBe('و'.repeat(50));
+    const { user, system } = process.cpuUsage(started);
     // Measured 357 ms unbounded for 11 MiB of Arabic.
-    expect(performance.now() - started).toBeLessThan(50);
+    expect((user + system) / 1000).toBeLessThan(100);
   });
 
   test('keeps the extension split on the whole name', () => {

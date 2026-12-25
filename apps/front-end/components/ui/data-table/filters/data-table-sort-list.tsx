@@ -284,13 +284,14 @@ interface SortFieldItemProps {
 
 const SortFieldItem = memo(
   ({ columnId, label, sortId, onSortUpdate }: SortFieldItemProps) => {
+    const keywords = useMemo(() => [label], [label]);
     const onSelect = useCallback(
       () => onSortUpdate(sortId, { id: columnId }),
       [sortId, columnId, onSortUpdate]
     );
 
     return (
-      <CommandItem value={columnId} onSelect={onSelect}>
+      <CommandItem value={columnId} keywords={keywords} onSelect={onSelect}>
         <span className='truncate'>{label}</span>
       </CommandItem>
     );

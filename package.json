@@ -26,7 +26,9 @@
     "format:check": "bun run format:check:root && bun run --filter '*' format:check",
     "format:check:root": "bun fmt --no-script --check \"scripts/**/*.mjs\" \"*.{js,mjs,json,yml}\" README.md \".github/**/*.yml\" \"patches/**/*.md\"",
     "test": "bun run --filter @app/back-end test",
+    "test:changed": "bun scripts/test-changed.mjs",
     "verify:push": "lefthook run pre-push --force",
+    "check:image-context": "bun scripts/check-image-context.mjs",
     "check:deps": "bun scripts/check-dependency-parity.mjs && bun scripts/check-overrides.mjs"
   },
   "overrides": {

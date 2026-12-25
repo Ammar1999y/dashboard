@@ -64,6 +64,8 @@ process.env.SQLITE_DIR = sqliteDir;
 // Assigned, not `??=`: the suite asserts the limits, and a developer's `.env`
 // may turn them off. `rate-limit-off.test.ts` runs its own child with them off.
 process.env.RATE_LIMIT = 'on';
+// `operations-health.test.ts` runs its own child with it on.
+process.env.OPERATIONS_MONITOR = 'off';
 
 /**
  * **No `DATABASE_URL` rewrite here, deliberately.**
@@ -106,13 +108,16 @@ await mock.module('@aws-sdk/s3-request-presigner', () => presignerStub());
  * reaching the client at all — so the upload pipeline is unreachable rather than
  * merely unfaked. These values never leave the process: every S3 call lands in
  * the stub above.
+ *
+ * Assigned, not `??=`: a developer's `.env` may hold these as empty strings,
+ * which `??=` keeps, or name real buckets.
  */
-process.env.R2_ACCOUNT_ID ??= 'harness-account';
-process.env.R2_ACCESS_KEY_ID ??= 'harness-access-key';
-process.env.R2_SECRET_ACCESS_KEY ??= 'harness-secret-key';
-process.env.R2_PUBLIC_BUCKET ??= 'harness-public';
-process.env.R2_PRIVATE_BUCKET ??= 'harness-private';
-process.env.R2_PUBLIC_URL ??= 'https://cdn.example.invalid';
+process.env.R2_ACCOUNT_ID = 'harness-account';
+process.env.R2_ACCESS_KEY_ID = 'harness-access-key';
+process.env.R2_SECRET_ACCESS_KEY = 'harness-secret-key';
+process.env.R2_PUBLIC_BUCKET = 'harness-public';
+process.env.R2_PRIVATE_BUCKET = 'harness-private';
+process.env.R2_PUBLIC_URL = 'https://cdn.example.invalid';
 
 /**
  * The maintenance token, for the same reason as the R2 block above: it is read at
@@ -124,10 +129,10 @@ process.env.R2_PUBLIC_URL ??= 'https://cdn.example.invalid';
  * (The two `/api/internal/*` sweep routes it also used to gate are gone — the
  * sweeps run in-process, see `lib/maintenance/schedule.ts`.)
  *
- * `??=` so a run that sets a real one keeps it.
+ * Assigned for the same reason too.
  */
 
-process.env.SQLITE_MAINTENANCE_TOKEN ??= 'harness-maintenance-token-0123456789';
+process.env.SQLITE_MAINTENANCE_TOKEN = 'harness-maintenance-token-0123456789';
 
 beforeEach(async () => {
   await settleDeferredWork();

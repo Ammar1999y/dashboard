@@ -1,5 +1,5 @@
 /**
- * `bun run test:db:reset` — drop every harness database, template included.
+ * `bun run test:db:reset` — drop every harness database, templates included.
  *
  * The tier runner already drops what it created, so this covers the two cases it
  * cannot: a run killed hard enough that its `finally` never executed, and a

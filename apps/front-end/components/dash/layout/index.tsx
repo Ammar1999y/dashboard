@@ -84,7 +84,10 @@ export default function DashboardLayout({
         <Header start={headerStart} />
         {horizontal && <DashboardTopNav />}
         <main
+          // Where `restoreFocus` in `@/lib/dialogs` lands.
+          tabIndex={-1}
           className={cn(
+            'outline-none',
             fullBleed
               ? 'flex min-h-0 flex-1 flex-col'
               : 'container-padding container rounded-lg pb-6 pt-8 transition-[max-width] duration-300 ease-in-out'

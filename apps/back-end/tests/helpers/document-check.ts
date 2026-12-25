@@ -104,7 +104,12 @@ export function documentCheck(
   document: OpenApiDocument,
   undocumentedPaths: readonly string[] = []
 ): DocumentCheck {
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  // Each schema is compiled once and asked a few times: optimizing it costs more.
+  const ajv = new Ajv2020({
+    strict: false,
+    allErrors: true,
+    code: { optimize: false },
+  });
   addFormats(ajv);
   ajv.addSchema(document, DOCUMENT_ID);
   const templates = pathTemplates(document);

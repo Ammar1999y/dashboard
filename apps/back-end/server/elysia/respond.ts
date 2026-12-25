@@ -14,6 +14,7 @@ import { Elysia, status } from 'elysia';
 import { HTTP_STATUS } from '@app/shared/http-status';
 
 import { toAuthProblem } from '@/lib/auth/errors';
+import { OPERATIONS_MONITOR_ENABLED } from '@/lib/env.server';
 import { runAfterResponse } from '@/lib/http/after-response';
 import { responsePayload } from '@/lib/http/contract';
 import {
@@ -27,6 +28,7 @@ import {
   applyResponsePolicy,
   applyResponsePolicyToBag,
 } from '@/lib/http/response-policy';
+import { countAnswer } from '@/lib/http/traffic';
 
 /**
  * Request start times, for `Server-Timing` and the access log. Keyed by the
@@ -193,7 +195,7 @@ export const exitStep = (servedByPrefix: (pathname: string) => boolean) =>
       if (preflights.has(request)) return;
       const started = startedAt.get(request);
       startedAt.delete(request);
-      runAfterResponse(request, {
+      const summary = {
         method: request.method,
         path: earlyLogPath.get(request) ?? path,
         status:
@@ -204,7 +206,9 @@ export const exitStep = (servedByPrefix: (pathname: string) => boolean) =>
               ? set.status
               : 200),
         durationMs: started === undefined ? 0 : performance.now() - started,
-      });
+      };
+      runAfterResponse(request, summary);
+      if (OPERATIONS_MONITOR_ENABLED) countAnswer(summary);
       finalStatus.delete(request);
     })
     .as('global');

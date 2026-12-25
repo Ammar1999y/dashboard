@@ -11,6 +11,13 @@ import {
 
 import { GOOGLE_ENABLED } from './oauth/config';
 
+/**
+ * Password sign-ins one address may send a minute: an office of 150 people
+ * whose sessions all ran out, one in five after a mistake, is 180. What bounds
+ * guessing is counted over longer (`sign-in-limits.ts`).
+ */
+export const SIGN_IN_PEAK = 180;
+
 interface EndpointGroup {
   enabled: boolean;
   endpoints: readonly RoutePrefixPath[];
@@ -104,7 +111,7 @@ const ENDPOINT_GROUPS: readonly EndpointGroup[] = [
       {
         path: '/sign-in/email',
         methods: ['POST'],
-        preAuthLimit: 20,
+        preAuthLimit: SIGN_IN_PEAK,
         captcha: true,
         session: 'none',
       },

@@ -907,6 +907,35 @@ export const auditLogs = pgTable(
   (t) => [index('idx_audit_logs_table_record').on(t.tableName, t.recordId)]
 );
 
+/** How a run ended; `degraded` returned, but left undone what it was asked to do. */
+export type JobRunStatus = 'ok' | 'degraded' | 'failed';
+
+/**
+ * The last run of each scheduled job, one row a name, written only while
+ * `OPERATIONS_MONITOR` is on: `lib/maintenance/runs.ts` tells from it what
+ * failed or never came. Part of the schema either way, because `db:migrate`
+ * knows nothing of a deployment's switches.
+ */
+export const jobRuns = pgTable(
+  'job_runs',
+  {
+    name: varchar('name', { length: 64 }).primaryKey(),
+    /** When it was first scheduled, for one that has not run yet. */
+    registeredAt: timestamptz('registered_at').defaultNow().notNull(),
+    lastRunAt: timestamptz('last_run_at'),
+    lastOkAt: timestamptz('last_ok_at'),
+    lastStatus: varchar('last_status', { length: 10 }).$type<JobRunStatus>(),
+    errorClass: varchar('error_class', { length: 100 }),
+    durationMs: integer('duration_ms'),
+  },
+  () => [
+    check(
+      'chk_job_runs_status',
+      sql`last_status IN ('ok', 'degraded', 'failed')`
+    ),
+  ]
+);
+
 export const roles = pgTable(
   'roles',
   {

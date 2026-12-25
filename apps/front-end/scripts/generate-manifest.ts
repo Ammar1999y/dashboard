@@ -1,4 +1,6 @@
-import { writeFile } from 'node:fs/promises';
+// Run by `prebuild`; `--check` (run by `lint` and by lefthook) fails when the
+// committed file does not match this source.
+import { readFile, writeFile } from 'node:fs/promises';
 
 import { format } from 'prettier';
 
@@ -40,7 +42,15 @@ const manifestPath = new URL('../public/manifest.json', import.meta.url);
 const manifestJson = await format(JSON.stringify(manifest), { parser: 'json' });
 
 // This module-relative URL is constant and never contains user input.
-// eslint-disable-next-line security/detect-non-literal-fs-filename
-await writeFile(manifestPath, manifestJson, 'utf8');
-
-console.log(`Generated ${manifestPath.pathname} with ${PRIMARY_HEX}`);
+/* eslint-disable security/detect-non-literal-fs-filename */
+if (process.argv.includes('--check')) {
+  if ((await readFile(manifestPath, 'utf8')) !== manifestJson) {
+    console.error(
+      'public/manifest.json is stale: run `bun --bun scripts/generate-manifest.ts`'
+    );
+    process.exitCode = 1;
+  }
+} else {
+  await writeFile(manifestPath, manifestJson, 'utf8');
+  console.log(`Generated ${manifestPath.pathname} with ${PRIMARY_HEX}`);
+}

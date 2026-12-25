@@ -11,8 +11,9 @@
  * unstaged work is reset to the index (`saveUnstaged` in lefthook's
  * `internal/git/repo.go`). The flag turns that hiding off; no job here uses
  * `stage_fixed`, so it turns off nothing else. The trade: pre-commit checks read
- * the working tree, not the staged snapshot, as pre-push does; CI checks what
- * is committed.
+ * the working tree, not the staged snapshot, as pre-push does. CI reads what is
+ * committed: the tests and images on every push that can affect them, the rest
+ * on pull requests and every Monday (`checks.yml`).
  *
  * pre-push: git's ref lines in `PUSH_SCOPE_REFS`, and `--force`, for
  * `scripts/push-scope.mjs` (its header says why). The hook's stdin is git's

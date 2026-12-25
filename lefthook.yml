@@ -94,6 +94,9 @@ pre-commit:
 # `piped`: a failed stage stops the next; the jobs inside a stage still run in
 # parallel.
 #
+# For a push to `main` this is the only run of everything but the tests:
+# `.github/workflows/checks.yml` skips it there. A check goes into both.
+#
 # The tags are what `push-scope.mjs` may leave out: `checks` for a push of
 # prose alone, `front-end` or `back-end` for the slow jobs of an app the push
 # cannot affect. No job here takes a `root:` or a file filter: `verify` is
@@ -140,6 +143,11 @@ verify:
                   fail_text:
                     'lib/icons-bundle.generated.ts does not match the icon names in
                     the source (run `bun scripts/build-icons.ts` inside apps/front-end)'
+                - name: front-end manifest
+                  run: cd apps/front-end && bun --bun scripts/generate-manifest.ts --check
+                  fail_text:
+                    'public/manifest.json does not match its source (run `bun --bun
+                    scripts/generate-manifest.ts` inside apps/front-end)'
                 - name: back-end typecheck
                   run: cd apps/back-end && bun run typecheck
                 # In turn: back-end lint ends well before front-end lint, which sets
@@ -173,7 +181,7 @@ verify:
                                 --config=p/typescript --config=p/secrets --config=p/react
                                 --config=p/nextjs --error --metrics=off
                               fail_text: 'semgrep findings, or tools not installed (mise install)'
-                            # Part of the front-end's `lint` script, which CI runs; the lint job
+                            # Part of the front-end's `lint` script; the lint job
                             # calls ESLint alone.
                             - name: front-end css audit
                               tags: [front-end]
@@ -216,8 +224,6 @@ verify:
                   fail_text:
                     'a new migration would break the release still serving, or tools
                     not installed (mise install)'
-                # Ten seconds in a parallel group, and the alternative is learning of a
-                # contract change from CI after the push.
                 - name: openapi-drift
                   run: cd apps/back-end && bun run check:openapi-drift
                   fail_text:
@@ -241,6 +247,9 @@ verify:
                     'a package declared with different specifiers in two manifests
                     (align them, then `bun install` at the root), or a root override
                     nothing needs any more (remove it)'
+                - name: image context
+                  run: bun run check:image-context
+                  fail_text: '.dockerignore would leave source out of the images'
                 - name: workflows
                   run: mise exec -- actionlint
                   fail_text: 'workflow errors, or tools not installed (mise install)'
@@ -258,7 +267,7 @@ verify:
                   tags: [front-end]
                   run: cd apps/front-end && bun run test
                 # The cheap tier only: the database tiers are `bun run test:all` by
-                # hand, or the `tests` CI job.
+                # hand, or the `tests` job of `back-end.yml`.
                 - name: test
                   tags: [back-end]
                   run: cd apps/back-end && bun run test

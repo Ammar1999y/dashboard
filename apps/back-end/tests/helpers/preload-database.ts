@@ -17,7 +17,9 @@ import { beforeAll } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { onceConnected } from './connections';
 import { HARNESS_SUFFIX, HARNESS_TABLE } from './names';
+import { hashPasswordsCheaply } from './password-cost';
 import { workerUrl } from './provision';
 
 const REPO_ROOT = path.join(import.meta.dir, '..', '..');
@@ -102,6 +104,8 @@ if (devName && devName === resolvedName)
 
 process.env.DATABASE_URL = resolved;
 
+hashPasswordsCheaply();
+
 /**
  * Guard 2, and the reason it is asked of the SERVER: the URL is the thing that
  * would be wrong. Parsing a database name out of the string proves the string
@@ -115,10 +119,12 @@ process.env.DATABASE_URL = resolved;
  */
 const client = new SQL(resolved, { max: 1 });
 try {
-  const [row] = await client`
+  const [row] = await onceConnected(
+    () => client`
     select current_database() as db,
            (select count(*) from information_schema.tables
-             where table_name = ${HARNESS_TABLE}) as owned`;
+             where table_name = ${HARNESS_TABLE}) as owned`
+  );
   const answer = row as { db: string; owned: number | string };
   const actual = answer.db;
 
@@ -152,4 +158,14 @@ try {
 beforeAll(async () => {
   const { resetRateLimits } = await import('./rate-limit');
   resetRateLimits();
+});
+
+/** One connection open in each application pool, ahead of every case. */
+beforeAll(async () => {
+  const { dataTableDb, db, pingDatabase } = await import('@/db');
+  await Promise.all([
+    onceConnected(() => db.$client`select 1`),
+    onceConnected(() => dataTableDb.$client`select 1`),
+    onceConnected(pingDatabase),
+  ]);
 });

@@ -30,7 +30,7 @@ const previewClass =
   'grid aspect-square place-items-center overflow-hidden rounded-lg border bg-muted';
 
 const checkClass =
-  'inset-auto top-3 m-0 size-[18px] border-white bg-black/35 rtl:right-3 ltr:left-3';
+  'inset-auto top-3 m-0 size-[18px] border-white bg-black/35 touch:absolute rtl:right-3 ltr:left-3';
 
 const moreClass =
   'absolute top-3 bg-black/55 text-white hover:bg-black/70 hover:text-white rtl:left-3 ltr:right-3';

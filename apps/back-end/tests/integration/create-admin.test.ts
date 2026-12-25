@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { ScriptRun } from '../helpers/script';
 
 import { and, eq, sql } from 'drizzle-orm';
 
@@ -28,37 +29,15 @@ import { CREDENTIAL_ISSUER } from '@/lib/auth/credential';
 import { lockFirstAdministrator } from '@/lib/users/system-user';
 
 import { holdUntilReleased, resetTables } from '../helpers/database';
+import { runScript, saidBy } from '../helpers/script';
 import { authedRequest, seedUser, signIn } from '../helpers/session';
 
-const SCRIPT = 'scripts/create-admin.ts';
-
-interface Run {
-  exit: number;
-  stdout: string;
-  stderr: string;
-}
-
-async function runScript(
+const createAdmin = (
   args: readonly string[],
-  env: Record<string, string | undefined> = process.env
-): Promise<Run> {
-  const child = Bun.spawn(
-    [process.execPath, '--no-env-file', SCRIPT, ...args],
-    {
-      env,
-      stdout: 'pipe',
-      stderr: 'pipe',
-    }
-  );
-  const [stdout, stderr, exit] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  return { exit, stdout, stderr };
-}
+  env?: Record<string, string | undefined>
+) => runScript('scripts/create-admin.ts', args, env);
 
-function passwordOf(run: Run): string {
+function passwordOf(run: ScriptRun): string {
   const password = /^ {2}password: (\S+)$/m.exec(run.stdout)?.[1];
   if (!password) throw new Error(`no password printed: ${run.stderr}`);
   return password;
@@ -118,7 +97,7 @@ beforeEach(async () => {
 
 describe('create-admin', () => {
   test('creates a fully privileged administrator who can sign in', async () => {
-    const run = await runScript([
+    const run = await createAdmin([
       '--email=First.Admin@Gmail.com',
       '--name=First Admin',
     ]);
@@ -214,11 +193,11 @@ describe('create-admin', () => {
   }, 60_000);
 
   test('a second run refuses and changes nothing', async () => {
-    const first = await runScript(['--email=one@gmail.com', '--name=One']);
+    const first = await createAdmin(['--email=one@gmail.com', '--name=One']);
     expect(first.exit).toBe(0);
     const before = await durableState();
 
-    const second = await runScript(['--email=two@gmail.com', '--name=Two']);
+    const second = await createAdmin(['--email=two@gmail.com', '--name=Two']);
     expect(second).toEqual({
       exit: 3,
       stdout: '',
@@ -228,14 +207,14 @@ describe('create-admin', () => {
   }, 60_000);
 
   test('a deactivated administrator still counts', async () => {
-    await runScript(['--email=one@gmail.com', '--name=One']);
+    await createAdmin(['--email=one@gmail.com', '--name=One']);
     await db
       .update(users)
       .set({ isActive: false })
       .where(eq(users.email, 'one@gmail.com'));
     const before = await durableState();
 
-    const second = await runScript(['--email=two@gmail.com', '--name=Two']);
+    const second = await createAdmin(['--email=two@gmail.com', '--name=Two']);
     expect(second.exit).toBe(3);
     expect(await durableState()).toEqual(before);
   }, 60_000);
@@ -251,7 +230,7 @@ describe('create-admin', () => {
       ['--email=admin@gmail.com', '--name=Admin', '--password=Secret!123'],
       ['--email=admin@gmail.com', '--name=Admin', 'extra'],
     ]) {
-      const run = await runScript(args);
+      const run = await createAdmin(args);
       expect({ args, exit: run.exit, stdout: run.stdout }).toEqual({
         args,
         exit: 2,
@@ -266,7 +245,10 @@ describe('create-admin', () => {
     const existing = await seedUser();
     const before = await durableState();
 
-    const run = await runScript([`--email=${existing.email}`, '--name=Admin']);
+    const run = await createAdmin([
+      `--email=${existing.email}`,
+      '--name=Admin',
+    ]);
     expect(run).toEqual({
       exit: 2,
       stdout: '',
@@ -287,16 +269,16 @@ describe('create-admin', () => {
     const gate = holdUntilReleased(lockFirstAdministrator);
     await gate.acquired;
     const runs = Promise.all([
-      runScript(['--email=left@gmail.com', '--name=Left'], env),
-      runScript(['--email=right@gmail.com', '--name=Right'], env),
+      createAdmin(['--email=left@gmail.com', '--name=Left'], env),
+      createAdmin(['--email=right@gmail.com', '--name=Right'], env),
     ]);
-    let settled: Run[];
+    let settled: ScriptRun[];
+    let queued = 0;
     try {
       const deadline = performance.now() + 30_000;
-      while ((await advisoryWaiters()) < 2) {
-        if (performance.now() > deadline)
-          throw new Error('the runs never queued on the bootstrap lock');
-        await Bun.sleep(25);
+      while (queued < 2 && performance.now() < deadline) {
+        queued = await advisoryWaiters();
+        if (queued < 2) await Bun.sleep(25);
       }
     } finally {
       // Joined on every path, so no child outlives the test and writes into
@@ -305,8 +287,12 @@ describe('create-admin', () => {
       await gate.finished;
       settled = await runs;
     }
+    expect(
+      queued,
+      `the runs never queued on the bootstrap lock\n${saidBy(settled)}`
+    ).toBe(2);
     const outcomes = settled.map((run) => run.exit).toSorted((a, b) => a - b);
-    expect(outcomes).toEqual([0, 3]);
+    expect(outcomes, saidBy(settled)).toEqual([0, 3]);
     expect(await rowCounts()).toEqual({
       users: 1,
       roles: 1,
@@ -323,7 +309,7 @@ describe('create-admin', () => {
         g: { generation: 1, secret: randomBytes(32).toString('base64url') },
       });
     try {
-      const run = await runScript(['--email=prod@gmail.com', '--name=Prod'], {
+      const run = await createAdmin(['--email=prod@gmail.com', '--name=Prod'], {
         PATH: process.env.PATH,
         SystemRoot: process.env.SystemRoot,
         TEMP: process.env.TEMP,
@@ -357,7 +343,7 @@ describe('create-admin', () => {
 
       // A missing variable fails before anything is written.
       const created = await rowCounts();
-      const missing = await runScript(
+      const missing = await createAdmin(
         ['--email=other@gmail.com', '--name=Other'],
         {
           PATH: process.env.PATH,

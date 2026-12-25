@@ -1,12 +1,15 @@
 # Coolify deployment: ElysiaJS, `bun:sql`, `bun:sqlite`
 
-Updated: 2026-11-21
+Updated: 2026-12-25
 
-> **The application has never been deployed.** This is the first-deploy
-> runbook and the operating manual after it: what to set, in order, and how to
-> verify it. The PostgreSQL and SQLite behaviour was verified locally
-> (PostgreSQL 18.6 on Bun 1.4); nothing here has been executed against a live
-> Coolify instance.
+> This is the first-deploy runbook and the operating manual after it: what to
+> set, in order, and how to verify it. **The starter itself has never been
+> deployed**; a project built from it runs on Coolify. There, both image builds,
+> one origin, the volume, the CMD health check, migrating beside the serving
+> release, restoring a dump and R2 from inside the container were done.
+> The Cloudflare edge rules, OTP delivery, alerting and the limiter's backup were
+> not, nor was anything a section calls unverified. PostgreSQL and SQLite
+> behaviour was also verified locally (PostgreSQL 18.6).
 
 ## Topology
 
@@ -29,6 +32,9 @@ Updated: 2026-11-21
   `lib/media/image/optimize.ts`); on 2 vCPU those two alone fill the pool, and
   every signed-in request waits behind a sign-in plus an upload (measured: 8
   encodes on 8 threads took an HMAC from 0.15 ms to 1.1 s).
+- **Host memory: 8 GB when images are built on the server.** The type check
+  inside one dashboard build took 2.5 GB in a project of this kind, and the
+  back-end build type-checks too (§2, "One image build at a time").
 - **Process model:** one container, one server process (`/app/bin/api`), one replica,
   one VPS. This is a hard constraint, not a default: the limiter's SQLite store
   allows one writer on one host, and a second writer is an authentication
@@ -57,7 +63,7 @@ Instructions below depend on these. Revisiting one changes the marked sections.
 | Power-loss RPO       | `synchronous = NORMAL` on the limiter DB, incl. the daily OTP cap      | §4      |
 | Retained WAL ceiling | `journal_size_limit = 64 MiB` retained size, peak monitored            | §4, §10 |
 | Update mode          | Stop-first, one replica                                                | §6      |
-| Readiness            | Token-gated CMD check that includes a bounded PostgreSQL `SELECT 1`    | §7      |
+| Readiness            | Token-gated CMD check: a bounded `SELECT 1` and the migration ledgers  | §7      |
 
 ## Open before production traffic
 
@@ -83,18 +89,38 @@ Owner decisions and checks nothing in the repository can settle.
    503 to everyone until it stops.
 6. **Container log rotation** (§10, Container logs). Unrotated, a flood fills
    the disk; rotated too tightly, it pushes the incident's error lines out.
-7. **Host size** (Topology): confirm at least 4 vCPU before launch.
+7. **Host size** (Topology): confirm at least 4 vCPU and 8 GB before launch.
 8. **The SQLite checks against real data.** Migration, busy handling, crash
    recovery and backup/restore were verified only against freshly created
    databases on a developer machine. Repeat them against a copy of the live
    volume once it holds data.
 
+## 0. Prepare the server
+
+Once per server, before anything in Coolify.
+
+- **SSH by key only.** Coolify manages the host over SSH as root with its own
+  key, so set `PasswordAuthentication no` with
+  `PermitRootLogin prohibit-password`, not `no`.
+- **Close the ports at the provider's firewall:** 80 and 443 from Cloudflare's
+  ranges only (§5, step 6), 22 as needed, and nothing else from outside: not
+  8000, 6001 or 6002 (Coolify), nor 5432.
+- **Register in Coolify at once:** the first account becomes the instance owner.
+  Reach the UI through `ssh -L 8000:localhost:8000 root@<server>`, then give it
+  an HTTPS domain of its own (**Settings > Instance's Domain**), which the
+  GitHub App's webhooks need.
+- **The database is never "publicly available" in Coolify.** `DATABASE_URL` is
+  the resource's internal URL, which stays on the Docker network.
+
 ## 1. Prepare the release
 
 - Commit and push every runtime file. Coolify builds the Git commit, not the
   working tree. Never commit `.env`, `data/`, `*.db`, `*-wal`, `*-shm`.
-- CI green on that commit (`.github/workflows/ci.yml`, `security.yml`). The
-  `verify` job runs the same gates as the `pre-push` hook, among them:
+- CI green on that commit (`.github/workflows/back-end.yml`, `front-end.yml`),
+  and the `pre-push` hook passed. A push to `main` runs the tests and image
+  builds in CI; the other gates run in the hook, and in `checks.yml` on a pull
+  request, every Monday, or on every push once the repository variable
+  `CI_STRICT` is `true`. Among them:
   - `bun run find:unused-files`: Knip twice, the full run and `--production`,
     which also fails an export only tests reach. A failure is an unreachable
     file, an unused export or type, or an undeclared dependency (`knip.jsonc`
@@ -104,9 +130,10 @@ Owner decisions and checks nothing in the repository can settle.
     its end. Cite where the file went.
   - Two boot smoke tests (development and production posture).
 
-  The `image` job builds `apps/back-end/Dockerfile` from the repository root,
-  as Coolify does, and asserts the runtime UID is 1000; `front-end-image` does
-  the same for `apps/front-end/Dockerfile` and fetches a page from it. A binding exported
+  The back end's `image` job builds `apps/back-end/Dockerfile` from the
+  repository root, as Coolify does, and asserts the runtime UID is 1000; the
+  front end's does the same for `apps/front-end/Dockerfile` and fetches a page
+  from it. A binding exported
   under `modules/` but missing from `BINDINGS` fails
   `tests/unit/bindings.test.ts`.
 
@@ -116,7 +143,8 @@ Owner decisions and checks nothing in the repository can settle.
   commit, anywhere `DATABASE_URL` reaches the production database; it needs no
   other variable. On the first deploy it builds the whole schema on the empty
   database; on every later release it runs while the previous release still
-  serves, which every migration is written to survive (`CLAUDE.md`).
+  serves, which every migration is written to survive (`CLAUDE.md`), in
+  [the order of an upgrade](#the-order-of-an-upgrade).
 
   **Automating it:** when deploys run from CI, make the migration its own step
   before Coolify is asked to deploy: run `bun scripts/migrate.ts` once in a
@@ -128,14 +156,22 @@ Owner decisions and checks nothing in the repository can settle.
   waits for its lock without a bound; and an INVALID index or a failed
   referrer check (below) is not fixed by restarting the container.
 
-  It runs three phases under one advisory lock: the generated migrations in
+  It runs four phases under one advisory lock: the generated migrations in
   `db/drizzle/`, then the hand-written SQL in `db/migrations/` (`pg_trgm`, the
   GIN indexes, the folded search columns), then a check that every foreign key
-  into `files` follows the referrer contract. Once it holds the migration lock
+  into `files` follows the referrer contract, then the pages and actions this
+  release added, given to the system roles, which nobody can edit from the
+  dashboard (`system roles ... granted <page>`). Every other role gets a new page
+  from an administrator. An administrator who is signed in sees it within five
+  minutes of the new release serving, without signing in again. Once it holds the migration lock
   (a wait for another migrator is deliberately unbounded), every lock its DDL
-  waits for is bounded by `lock_timeout = '10s'`, so DDL that would queue
-  behind a live transaction fails that file instead of stalling the app.
-  Running the command again resumes from the ledgers. What a failure leaves:
+  waits for is bounded by `lock_timeout`, so DDL that would queue behind a live
+  transaction fails that file instead of stalling the app: 10 s, but half a
+  second in phase 1, which then lets go of every table, waits a second and
+  starts over (`tables in use, trying again`), 20 times, and once more with
+  10 s. PostgreSQL would otherwise break a mutual wait between it and a request
+  of the running release by aborting either. A failure prints PostgreSQL's reason
+  after `because:`. Running the command again resumes from the ledgers. What a failure leaves:
   - phase 1 applies every pending `db/drizzle/` migration in one transaction,
     so it rolls back whole;
   - a transactional `db/migrations/` file rolls back alone, with the files
@@ -154,21 +190,74 @@ Owner decisions and checks nothing in the repository can settle.
   `drizzle.__sql_migrations` (filename, sha256) against `db/migrations/` (an
   applied file edited or removed, a new file sorting before an applied one).
   The message names the file and the database is as the command found it.
+  A project that takes a later release of the starter renames each hand-written
+  file it brings to the project's own next free number, before any database
+  applies it: a file sorting before an applied one is refused.
   Never edit a ledger without first knowing which statements the database
   actually ran.
 
 - **Upgrading a populated database.** On an empty database every migration is
-  instant. Once tables hold data, `db/migrations/020`–`023` rewrite `users`,
-  `roles`, `files` and `folders` under an `ACCESS EXCLUSIVE` lock for the
-  whole rewrite (measured at about 35–45 s per 200 000 rows), during which the
-  running release's queries on that table wait, sign-in included. Run such a
-  migration in a quiet window; under traffic a lock wait past 10 s fails that
-  file and a re-run resumes from it.
+  instant. Once tables hold data, one that adds a stored generated column (a new
+  `*_folded` column, as `db/migrations/020`–`023` do) rewrites its table under
+  an `ACCESS EXCLUSIVE` lock for the whole rewrite (measured at about 35–45 s
+  per 200 000 rows), during which the running release's queries on that table
+  wait, sign-in included when it is `users`. Run such a migration in a quiet
+  window; under traffic a lock wait past 10 s fails that file and a re-run
+  resumes from it.
+- **Two database accounts.** Where the application has an account of its own
+  (§3.3), run `db:migrate` with the other one, always the same: an account's
+  default grants cover only the tables that account creates.
 - On a release that changes `PASSWORD_PEPPER_KEYRING`, run
   `bun run preflight:credentials` with the production `DATABASE_URL` and the
   keyring about to be deployed before routing traffic (§3.2).
 - Record the release commit, the Coolify environment, the PostgreSQL migration
   version and the SQLite `user_version`.
+
+### The order of an upgrade
+
+1. **Before anything.** A fresh `pg_dump --format=custom`, the upgrade tried on a
+   copy restored from it into a scratch database, and no transaction left open:
+   one held on a table the migration changes makes phase 1 start over for half a
+   minute, then stop, rolled back whole. End the transaction and run it again.
+   Check the disk (`df -h`, `docker system df`): a release of both images needs
+   about 5 GB free.
+2. **The migrator is this release's own**, never the deployed container, whose
+   files and packages are the previous release's. From a checkout with
+   `bun install --frozen-lockfile` where the database is reachable; otherwise
+   build the image on the server, since Coolify has not built this release yet
+   (these commands have not been run as written):
+
+   ```sh
+   git archive <release commit> | ssh <server> 'mkdir -p release && tar -x -C release'
+   # on the server; migrate.env holds DATABASE_URL alone, mode 0600, removed after
+   docker build -f release/apps/back-end/Dockerfile -t back-end:migrate release
+   docker run --rm --network <the database's network> --env-file migrate.env \
+     --entrypoint bun back-end:migrate scripts/migrate.ts
+   ```
+
+3. **Migrate, while the previous release serves.** Every database that a push
+   deploys to, a staging copy included. Where a push deploys by itself, this
+   comes before the push.
+4. **Swap** the back end and the front end, one build at a time (§2). A container
+   whose release has a migration the database lacks never turns healthy (§7): go
+   back to step 3.
+5. **Copy again what a migration copied.** Between steps 3 and 4 the previous
+   release goes on writing the old shape, so a migration that fills a new column
+   or table from an old one misses those rows. Such a release ships a second copy
+   that is safe to repeat, and it runs here, once the new container serves.
+6. **Check** that `select indexrelid::regclass from pg_index where not indisvalid`
+   returns nothing, then §8's runtime checks.
+
+**If a run is cut**, run it again: it resumes from the ledgers. One cut inside a
+`CONCURRENTLY` build leaves an INVALID index, which the next run names.
+
+**Stopping after step 3 costs nothing:** the previous release goes on serving on
+the new schema.
+
+**Going back** after step 4 is safe only to a release that can read what the new
+one wrote, and its migrator refuses the database, whose ledger is ahead of it.
+Otherwise restore the dump of step 1 with the earlier release: everything entered
+since is lost.
 
 ## 2. Create the Coolify applications
 
@@ -191,6 +280,20 @@ must not rebuild this application, and a push that touches `packages/shared`
 must, because the shared validation and types are compiled into this image.
 The front-end needs the mirror-image rule (below), or the two deployments
 drift apart on exactly the code that was shared to stop them drifting.
+
+**A push deploys before CI has judged it.** With auto-deploy on, a push to `main`
+starts the deployment at once: before the tests have finished, and before anyone
+has migrated the database. In production keep **auto-deploy off** and deploy by
+hand, after step 3 of the upgrade, a commit whose workflows are green.
+
+**One image build at a time.** A push that touches shared code rebuilds both
+applications, and each build type-checks its workspace. On a server with 4 GB, two
+dashboard builds together stopped every site on it for about 35 minutes. On less
+than 8 GB start the second deployment when the first has ended, or set the
+server's concurrent builds (`concurrent_builds`) to 1 in Coolify, which queues
+every project on that server. If it happens, stop one deployment's helper
+container (its name is the deployment's UUID) and deploy that application again
+alone.
 
 **Leave the install, build and start command fields empty.** The image runs
 `bun run build` (`bun check`), compiles the server and boots it once in
@@ -268,17 +371,22 @@ also removes CORS preflights and makes the session cookie first-party.
   `apps/front-end/lib/env.js` throws and the build fails.
 - **The router rule must also match `/openapi.json`.** Coolify's domain field
   takes one path, so without this step `GET /openapi.json` falls to the
-  front-end and answers Next's 404. Coolify may also attach a `stripprefix`
-  middleware when a domain carries a path. After the first deploy, open the
+  front-end and answers Next's 404. After the first deploy, open the
   back-end's generated Traefik labels and make its router rule
   ``Host(`example.com`) && (PathPrefix(`/api`) || Path(`/openapi.json`))``,
-  with no `stripprefix` middleware. Editing generated labels may first need
+  with no `stripprefix` middleware (below). Editing generated labels may first need
   Coolify's read-only labels setting turned off. Keep the generated router,
   TLS and service labels as they are, save, and **redeploy**: labels apply only
   to a new container. Once labels are managed by hand, Coolify's documentation
   says it stops regenerating them, so a later change to the domain field must
-  be mirrored in the labels by hand. None of this is verified against the
-  installed Coolify version.
+  be mirrored in the labels by hand. Editing the rule by hand is not verified on
+  a live Coolify.
+- **Turn prefix stripping off on the back-end.** Coolify adds a `stripprefix`
+  middleware when a domain with a path is created, so the API receives `/auth/…`
+  for `/api/auth/…` and answers 404 to everything. Turning the option off does not
+  touch labels already generated: have Coolify generate them again, redeploy, and
+  look that none names `stripprefix`. A later change of the domain generates them again
+  (seen on Coolify 4).
 - **Router priority.** Traefik ranks routers by rule length, so the back-end's
   rule wins over the front-end's bare `Host` rule. If you set explicit
   `priority` labels, keep the back-end's higher.
@@ -388,6 +496,7 @@ no build-time variable is needed in Coolify.
   "env": "production",
   "bun": "1.5.0",
   "rateLimit": "on",
+  "operationsMonitor": "off",
   "idleTimeoutSeconds": 60,
   "maxRouteTimeoutSeconds": 120,
   "maxRequestBodyBytes": 12582912,
@@ -399,6 +508,8 @@ no build-time variable is needed in Coolify.
 - **`port` is the bound port**, not the requested one.
 - **`rateLimit` must read `on`** on a deployment that takes real traffic (§3,
   `RATE_LIMIT`).
+- **`operationsMonitor`** says whether `GET /api/health/operations` is served
+  (§9).
 - **`hostname` reads `localhost` and is not the bind scope.** `server.ts`
   passes no hostname, so Bun binds `0.0.0.0` and `[::]`. Do not "fix" it by
   passing `hostname: '0.0.0.0'`. Confirm the real bind once on the VPS with
@@ -503,13 +614,15 @@ recorded per account in `audit_logs` under
 | `PORT`                          | Supplied by Coolify; `server.ts` defaults to 3000.                                              |
 | `CLOUDFLARE_PURGE_BATCH_SIZE`   | URLs per Cloudflare purge call, 1–500, default 100. Above 100 only on an Enterprise zone (§11). |
 | `RATE_LIMIT`                    | `on` (also when unset or empty) or `off`, whitespace ignored; anything else refuses the boot.   |
+| `OPERATIONS_MONITOR`            | `off` (also when unset or empty) or `on`: one address for an outside monitor (§9). Read alike.  |
 
 **`RATE_LIMIT=off` is not meant for production traffic.** It is for a test
 deployment; leave it unset in production. With it off:
 
-- **Every application limit admits.** The pre-auth per-IP limit on every
-  route behind it (`/api/auth/*`, `/openapi.json`), each route's own per-IP
-  and per-user limit, the re-authentication attempts, the recovery per-IP
+- **Every application limit admits.** The pre-auth limit per address and per
+  session on every route behind it (`/api/auth/*`, `/openapi.json`), each
+  route's own per-IP and per-user limit, the sign-in limits per name and per
+  address, the re-authentication attempts, the recovery per-IP
   limits, the upload byte and megapixel budgets and the Cloudflare purge
   budget.
 - **The OTP send caps are gone.** The daily breaker per contact kind, the
@@ -623,7 +736,8 @@ the Docker network: decide deliberately. Remote: `require` or stricter.
 `withTransaction` reserves a connection for the whole block. A transaction
 that gets no connection within `POOL_ACQUIRE_TIMEOUT_MS` answers 503 and logs
 a `ConnectionTimeoutError` whose message starts `postgres connection not
-acquired in time` (a scheduled job's failure line names the class alone). The
+acquired in time` (a scheduled job's failure line names the class and where it
+was thrown). The
 bound also covers opening a connection, so a run of those lines is pool
 exhaustion OR an unreachable database: check that the database answers before
 hunting for leaked transactions. Plain `db` queries outside a transaction still
@@ -746,6 +860,60 @@ deferred until p99 query durations are measured on this host
 (`reports/should-ignore.md`, Known #2), and this is how they are measured. `log_lock_waits` makes a writer that misses the users →
 roles lock order visible before it deadlocks (the app answers a detected
 deadlock 503).
+
+#### Two database accounts
+
+Optional, and worth it wherever the data is real. With one account, whoever breaks
+into the application can drop every table and rewrite the audit trail. With two,
+the application can read and write rows and nothing else:
+
+- **The account the database came with** runs `db:migrate`, and nothing else. Its
+  URL is never set on the application.
+- **`app_user`** is the account in the application's `DATABASE_URL`. It also runs
+  `create-admin` and the `preflight:*` scripts.
+
+It can be done before the first deploy or on a running project; nothing in the
+code changes. After `db:migrate`, connected to the application's database as the
+account that ran it (the password is yours to generate, letters and digits so
+that it needs no escaping in the URL):
+
+```sql
+CREATE ROLE app_user LOGIN PASSWORD '…';
+GRANT USAGE ON SCHEMA public TO app_user;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_user;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_user;
+REVOKE UPDATE, DELETE ON audit_logs FROM app_user;
+```
+
+Then put `app_user` and its password in the application's `DATABASE_URL`, and
+redeploy. `tests/process/database-accounts.test.ts` runs these statements as they
+are printed here, and the application's own work under them. The integration
+suite was also run once under such an account (2026-12-25): only the tests that
+change the schema themselves were refused.
+
+- The fourth statement covers the tables of every later `db:migrate`, as long as
+  the same account runs it.
+- `audit_logs` is only ever added to. A project that adds another such table
+  revokes the same two rights on it, once, after the migration that creates it.
+- Three rights are easy to miss in new code, since tests run as the owner:
+  `SELECT … FOR UPDATE` or `FOR SHARE` needs `UPDATE` on the table (so never lock a
+  row of `audit_logs`); `TRUNCATE` is refused; and an `ANALYZE` is skipped with a
+  warning, unless the table is granted `MAINTAIN`.
+- The timeout below goes on `app_user`.
+
+Check it. The first query must answer `f`, `f`, `t`, and the second no row:
+
+```sql
+SELECT has_table_privilege('app_user', 'audit_logs', 'UPDATE'),
+  has_table_privilege('app_user', 'audit_logs', 'DELETE'),
+  has_table_privilege('app_user', 'audit_logs', 'INSERT');
+SELECT relname FROM pg_class
+WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')
+  AND NOT has_table_privilege('app_user', oid, 'SELECT');
+```
+
+**Going back** is putting the first account's URL in the application again.
 
 #### Timeouts, on the application role
 
@@ -937,7 +1105,16 @@ Cloudflare is ever removed, change the trust boundary first; do not simply add
    _Overwrite Headers_: it replaces `CF-Connecting-IP` for IPv6 visitors and
    defeats the application's IPv6 `/64` grouping.
 6. At the VPS firewall, allow 80/443 from current Cloudflare ranges and trusted
-   admin sources only; block everything else.
+   admin sources only; block everything else. Without it, whoever finds the
+   server's address chooses their own `CF-Connecting-IP`: a fresh budget for every
+   attempt, and a false address in the audit log. **Docker publishes ports past
+   `ufw`**, so a `ufw` rule closes nothing here: use the provider's firewall, or
+   the `DOCKER-USER` chain where there is none. That chain sees packets after the
+   port was rewritten, so match the original one
+   (`-m conntrack --ctorigdstport 443`), for IPv6 too. Leave 80 open to
+   Cloudflare: Let's Encrypt renews the origin certificate over it. Prove it from
+   outside the server; this must time out:
+   `curl -sk -m 5 --resolve <domain>:443:<server ip> https://<domain>/api/auth/get-session`.
    [Cloudflare IP guidance](https://developers.cloudflare.com/fundamentals/concepts/cloudflare-ip-addresses/)
 7. Confirm the original visitor address arrives in `CF-Connecting-IP` for both
    IPv4 and IPv6 clients.
@@ -965,7 +1142,10 @@ repository can enforce them.
 - **A rate-limiting rule on the authentication surface** (**Rules > Security
   rules > Rate limiting rules**): `POST` with _URI Path starts with_
   `/api/auth/`, counted per IP, for example 60 requests per 10 s, then block
-  for 60 s; tune it to the plan's periods and characteristics. Every captcha
+  for 60 s; tune it to the plan's periods and characteristics. An office of 150
+  people behind one address sends about that many when all their sessions end
+  together, a second factor included (180 sign-ins a minute,
+  `lib/auth/allowed-paths.ts`): allow twice that where one is expected. Every captcha
   route and every password check lives under it. Behind it the application
   caps siteverify at 64 calls in flight (`lib/captcha.ts`) and password work
   at one job (`lib/auth/password/hash.ts`); past those it answers 503 with
@@ -1237,7 +1417,7 @@ one fails, 503 `{"status":"error"}` when the probe itself throws, and 401
 `{"status":"unauthorized"}` without the token. Whatever the type, Coolify
 decides health from the command's exit status; the external smoke test in §8
 asserts exact statuses. With `RATE_LIMIT=off` (§3) there is no SQLite store:
-both probes report `postgres` alone, and `?deep=1` adds nothing.
+both probes report `postgres` and `migrations` alone, and `?deep=1` adds nothing.
 
 | Check               | Requires                                                          |
 | ------------------- | ----------------------------------------------------------------- |
@@ -1246,11 +1426,23 @@ both probes report `postgres` alone, and `?deep=1` adds nothing.
 | `busyTimeout`       | `busy_timeout` is exactly `2000`, the value, not merely "set"     |
 | `synchronousNormal` | `synchronous` is `1` (`NORMAL`)                                   |
 | `postgres`          | a bounded `SELECT 1` answered within 2 s, and the app pool usable |
+| `migrations`        | every migration of this release is in the database's ledgers      |
 
 `busyTimeout` and `synchronousNormal` compare exact values because a database
 opened by something else (an older build, a manual `sqlite3` session that
 rewrote a persistent pragma) can be usable yet not configured the way the
 limiter's latency and durability assumptions require.
+
+**`migrations` fails while the database is behind the release**, never when it is
+ahead: the earlier release goes on serving on the migrated schema during an
+upgrade. The log names the missing files (`health.schema behind this release`).
+Run `db:migrate` from this release and the next poll passes with no restart; if
+Coolify gave the deployment up meanwhile, deploy it again. Until then the new
+container gets no traffic, and under stop-first the old one is gone, so the site
+is down: migrate first. Once it has passed, the process never asks again. It is
+left out when PostgreSQL did not answer, and when the role may read neither
+`applied_migrations()` nor the ledgers (`health.schema not compared`), which does
+not fail the container.
 
 Deliberately cheap enough to poll every 30 s: PRAGMA reads plus PostgreSQL. It
 does not run `quick_check` and **does not write to SQLite**: either would put
@@ -1280,7 +1472,10 @@ PostgreSQL restart or failover, measured on Bun 1.4.3): every query then fails
 at once, for good, while the probe still answers. So `postgres` also fails when
 either application pool (the main one or the data-table list pool) is wedged,
 and a watchdog in `server.ts` checks them every 30 s and, still wedged 5 s
-later, logs `database pool unusable` and exits with code 1.
+later, logs `database pool unusable` and exits with code 1. A main pool that is
+stuck, every connection taken and none coming back so that queries wait rather
+than fail, counts as unusable after three minutes (`POOL_STUCK_AFTER_MS` in
+`db/pool-stuck.ts`), long past what any request waits.
 
 ⚠️ **Recovery depends on the restart policy, not on this health check.**
 Coolify only takes an unhealthy container out of Traefik's routing; it never
@@ -1289,16 +1484,17 @@ and Coolify applies `unless-stopped`. Keep a policy that restarts on a non-zero
 exit; with `no`, a wedged pool becomes a stopped container. Measured, wedge to
 exit took 23–28 s.
 
-**Keep `Timeout` at 5 s and `Retries` at 5.** The cheap path runs its two
+**Keep `Timeout` at 5 s and `Retries` at 5.** The cheap path runs two
 PostgreSQL checks one after the other, each raced against 2 s (`pingDatabase`,
-then `applicationPoolUsable` in `db/index.ts`), so a slow but reachable database
+then `applicationPoolUsable` in `db/index.ts`; `migrations` adds a third until
+it first passes), so a slow but reachable database
 can hold one poll for about 4 s, the script's own deadline, and SQLite writer
 contention (§4) delays the poll with everything else. Five retries at 30 s mean
 a single slow poll cannot flip the container.
 
 ## 8. First deploy and verification
 
-Deploy manually. Keep auto-deploy off until the final checklist passes.
+Deploy manually, with auto-deploy off (§2).
 
 ### Runtime
 
@@ -1461,8 +1657,9 @@ The development machine is Windows with no Docker, so these were proven only as
 far as that allows. Run them once on the VPS, or on any Ubuntu 24 host with
 Docker, and record the output next to the release commit.
 
-**a. The image builds.** CI's `image` job builds `apps/back-end/Dockerfile`
-from the repository root on every push; Coolify's first build is the same
+**a. The image builds.** The `image` job of `back-end.yml` builds
+`apps/back-end/Dockerfile` from the repository root on every push that can
+affect it; Coolify's first build is the same
 proof on the VPS. By hand, from the repository root:
 
 ```sh
@@ -1578,7 +1775,7 @@ run:
 ```
 {"msg":"scheduled sweep completed","job":"sqlite-expiry-sweep","status":"ok","durationMs":12,"hasMore":false}
 {"msg":"scheduled sweep degraded","job":"database-retention-sweep","status":"degraded","durationMs":12,"hasMore":true}
-{"msg":"scheduled sweep failed","job":"database-retention-sweep","errorClass":"..."}
+{"msg":"scheduled sweep failed","job":"database-retention-sweep","errorClass":"...","thrownAt":"..."}
 {"msg":"scheduled sweep cancelled","job":"verification-expiry-sweep","reason":"shutting down"}
 ```
 
@@ -1588,6 +1785,9 @@ A run logs only `status`, `durationMs` and `hasMore`, not per-table counts.
 "ConnectionTimeoutError"` on an elected job means it waited
   `POOL_ACQUIRE_TIMEOUT_MS` for its lock's connection: the application pool
   was exhausted or PostgreSQL unreachable (§3.1c).
+- **`scheduled job over its time limit`**: alert on any occurrence. The run was
+  asked to stop and its turn given to the next job; it may still hold its lock,
+  so later runs of that job are skipped until it ends or the process restarts.
 - **`scheduled sweep degraded`**: alert on any occurrence. The job returned,
   but a store it was asked to sweep was not swept.
 - **`hasMore: true` on consecutive runs of the same job**: alert. A single
@@ -1625,6 +1825,56 @@ A run logs only `status`, `durationMs` and `hasMore`, not per-table counts.
 at takeover, with each job's next fire time: the fastest confirmation that a
 deploy scheduled anything. `maintenance schedule not started` is expected only
 while another process owns the directory.
+
+### One address for an outside monitor
+
+Off by default. A log line tells nobody, and a dead server cannot report itself.
+Switched on, `GET /api/health/operations` answers 200 while nothing asks for a
+person and 503 with what does, so one monitor outside this server covers:
+
+| `check`      | 503 when                                                                         |
+| ------------ | -------------------------------------------------------------------------------- |
+| `postgres`   | the readiness check of PostgreSQL fails (§7)                                     |
+| `migrations` | the database lacks a migration of this release (§7)                              |
+| `job`        | a scheduled job `failed`, was `degraded`, or its second firing passed by an hour |
+| `job`        | named `backup`: the last one `failed` or is over 26 hours old (§10)              |
+| `disk`       | under 15% is free on the disk that holds `/app/data`                             |
+| `errors`     | 5 or more answers of 5xx in 15 minutes, in the process that answers              |
+| `slow`       | over a fifth of 100 or more answers in 15 minutes took more than a second        |
+
+The backup's row counts once a first run recorded it; a deployment without one is
+not told. The log lines above that name none of these are not covered.
+
+**Switch it on:**
+
+1. Set `OPERATIONS_MONITOR=on` in the back-end application and redeploy. The
+   `server started` line reads `"operationsMonitor":"on"`. Its table,
+   `job_runs`, is already there and empty: `db:migrate` creates it everywhere,
+   since it knows nothing of a deployment's switches.
+2. In a monitoring service **outside this server** that can send a request
+   header, add `https://<api domain>/api/health/operations`, every 5 minutes,
+   method `GET`, header `x-maintenance-token` with the value of
+   `SQLITE_MAINTENANCE_TOKEN`, expected status 200, timeout 30 s. Alert after two
+   failures in a row, so a deploy raises nothing.
+3. The service then holds a token that also reads `/api/health/storage` and
+   changes nothing. Rotate it as any secret: both places, then redeploy.
+
+⚠️ Never make it Coolify's health check: a late job would take a serving container
+out of routing. An edge rule that blocks by country or challenges bots must let
+the monitor through.
+
+**Test it**, from any machine:
+
+```bash
+# 200 {"status":"ok",…}, or 503 naming what is wrong
+curl -sS -H "x-maintenance-token: <token>" https://<api domain>/api/health/operations
+# 401 without the token; 404 while it is switched off
+curl -sS -o /dev/null -w '%{http_code}\n' https://<api domain>/api/health/operations
+```
+
+Then see the alert arrive once: give the monitor a wrong token, wait for its
+message, and put the right one back. After a gap of two hours in which nothing was
+recorded, a boot forgets the old runs, so switching it on again calls no job late.
 
 ### The ceilings behind `hasMore`
 
@@ -1757,19 +2007,154 @@ and
 `{"synchronous":"NORMAL","p50":0.058,"p999":43.3,"max":99,"over5ms":29,"over5msTotal":1309}`.
 A NORMAL line far above those reopens #80.
 
-### Backup policy
+### The daily backup: database and files
+
+**Off until you set it up, once for each project.** `scripts/backup/backup.sh` runs
+on the **server**, not in a container, from a systemd timer at 23:30 UTC:
+
+1. dumps PostgreSQL (`pg_dump`, custom format) and encrypts it with `age` before it
+   reaches the disk, for a public key whose private half is not on the server;
+2. sends it to a store off the server and compares its size there;
+3. copies both file buckets. A file the application has deleted moves to a folder
+   named by the run instead of going, so a restored database finds its files;
+4. deletes dumps and set-aside files past `KEEP_DAYS` (30), only after all of that;
+5. writes the outcome to `job_runs`, where the outside monitor sees it (§9).
+
+A run that fails deletes nothing and says `failed`. At most a day of work is lost.
+
+**None of this has run on a server.** The scripts are tested with stand-ins for
+docker, age and rclone (`tests/unit/backup-scripts.test.ts`). Once, on 2026-12-25,
+they also ran whole with the real age 1.4.0, rclone 1.76.1 (a `crypt` remote) and
+PostgreSQL 18, on a Windows machine with local folders for the store and the
+buckets: every table came back identical, and so did a deleted file. Docker,
+systemd and a real store are what the rehearsal below proves; the backup is not to
+be relied on before it.
+
+**Where.** A store with another provider, or another account, than the files: any
+S3-compatible one works with `rclone`. Where it can lock objects for a period, lock
+the database folder and the files' `removed/` for `KEEP_DAYS` minus a day; a longer
+lock refuses the deletions that are due, and the run fails. Then a stolen server
+key cannot erase the dumps. Without a lock it can: take a copy to an encrypted disk
+once a month.
+
+**Set it up**, as root on the server, `clinic` standing for the project's name:
+
+```sh
+apt-get install -y age
+# rclone from its own package (rclone.org/downloads): a distribution's can be
+# years old, and the scripts copy objects' metadata through `crypt`.
+install -d -m 0700 /etc/app-backup /var/lib/app-backup
+install -d /opt/app-backup
+# from a checkout of the release:
+install -m 0755 apps/back-end/scripts/backup/{backup,restore}.sh /opt/app-backup/
+install -m 0600 apps/back-end/scripts/backup/backup.env.example /etc/app-backup/clinic.env
+install -m 0644 apps/back-end/scripts/backup/app-backup@.* /etc/systemd/system/
+```
+
+- **The key pair: on your own machine, never the server.** Run
+  `age-keygen -o backup-key.txt`. It prints the public key, for `AGE_RECIPIENT`. The
+  file is the only thing that opens a dump: keep it with the secrets below.
+- **The remotes**, with `rclone config`: `r2`, by an R2 token that can only **read**
+  both buckets; `backup`, the store; `backup-files`, of type `crypt` over a folder
+  of `backup`, with a password you generate and keep with the secrets, and
+  `directory_name_encryption` off, so a lock on `removed/` finds its folder.
+- **The settings:** fill `/etc/app-backup/clinic.env`; every line says what it is. A
+  second project on the server is a second file, with folders of its own.
+- **Start:**
+
+  ```sh
+  /opt/app-backup/backup.sh run /etc/app-backup/clinic.env
+  systemctl daemon-reload
+  systemctl enable --now app-backup@clinic.timer
+  systemctl list-timers 'app-backup@*'
+  ```
+
+  In the first runs rclone prints `directory not found` for folders that do not
+  exist yet; `backup: done` at the end is what counts.
+
+- **Hear of a failure:** switch the monitor on (§9). Without it, a failed run is
+  only in `journalctl -u app-backup@clinic`. `backup.sh check <settings>` lists the
+  store itself and exits 1 when the newest dump is too old; it runs from any
+  machine that has the `backup` remote.
+- **Stop it:** `systemctl disable --now app-backup@clinic.timer`, and
+  `DELETE FROM job_runs WHERE name = 'backup'`, or the monitor calls it late.
+
+**The secrets, kept apart from the data.** A backup is worth what these are, and
+they are in none. Keep them in a password manager and in one other safe place.
+
+| Secret                                                   | Without it                                          |
+| -------------------------------------------------------- | --------------------------------------------------- |
+| `backup-key.txt`, the private `age` key                  | No backup opens                                     |
+| The password (and salt) of `backup-files`                | The files' copies do not open                       |
+| `PASSWORD_PEPPER_KEYRING` and its `_ACTIVE_ID`           | Nobody's password works                             |
+| `BETTER_AUTH_SECRET`                                     | Every session ends, and second factors stop working |
+| The rest of the environment: database, R2, SMTP, captcha | Issued again by their providers                     |
+
+### Restoring the database and the files
+
+Always into a new database beside the one in use, so nothing is lost by trying.
+
+1. **When it is for real,** stop the back end. Take a last backup if the old
+   database still answers.
+2. On a new server, first do "Set it up" above, create PostgreSQL of the same major
+   version and image variant (§13), and, where the project has two database
+   accounts, create `app_user` (the first statement of §3.3): the dump grants rights
+   to it and stops without it.
+3. **The database**, from the machine that holds the key, which is sent over SSH and
+   never written on the server:
+
+   ```sh
+   ssh root@<server> /opt/app-backup/restore.sh database \
+     /etc/app-backup/clinic.env latest restore_check < backup-key.txt
+   ```
+
+   `latest`, or a dump's name from `rclone lsf` of `DATABASE_TARGET`. It refuses the
+   database in use and one that exists, stops at the first error, and ends with
+   counts of the main tables and the time each part took.
+
+4. **Compare** the counts with the database in use, and the newest audit row with
+   the dump's time.
+5. **The files**, when a bucket was lost or files deleted since. Copy the settings
+   to `restore.env`, point `FILES_SOURCES` at a remote whose token can **write**, and
+   look first:
+
+   ```sh
+   /opt/app-backup/restore.sh files /etc/app-backup/restore.env <dump> --dry-run
+   /opt/app-backup/restore.sh files /etc/app-backup/restore.env <dump>
+   ```
+
+   It overwrites nothing in the buckets. Files newer than the dump stay as
+   strangers, which `object-store-reconcile` reports (§9).
+
+6. **The release:** the one the dump was taken under, or a later one after
+   `db:migrate` against the new database (§1). The migrator refuses a database ahead
+   of it.
+7. Point `DATABASE_URL` at the new database, with the secrets above, and start. Run
+   §8's checks, sign in with a second factor and open one file.
+8. Settings on a role or a database (§3.3) are not in a dump: apply them again. Keep
+   the old database until the next good backup, then drop it.
+
+**The rehearsal:** before the backup is relied on, then every six months and after a
+major upgrade of PostgreSQL. Steps 3, 4 and 6 into `restore_check`, step 5 into a
+scratch bucket, step 7 with a throwaway back end on both. Delete them after: they
+hold real data. The recovery time is the whole of it, from the first command to an
+opened file, not only what the script prints.
+
+| Date         | Dump | Size | Database restored in | Files copied in | Whole time | By  |
+| ------------ | ---- | ---- | -------------------- | --------------- | ---------- | --- |
+| not done yet |      |      |                      |                 |            |     |
+
+### The limiter's backup policy
 
 Coolify's instance backup does not include application volumes, and its managed
 database backup covers database _resources_, not an arbitrary app volume.
 [Backup/restore scope](https://coolify.io/docs/knowledge-base/how-to/backup-restore-coolify) ·
 [Managed database backups](https://coolify.io/docs/databases/backups)
 
-- **PostgreSQL:** back it up through whatever owns that server; self-hosted
-  means a backup you own and schedule. **Schedule the restore too:**
-  periodically restore the latest backup into a scratch database, run
-  `bun run db:migrate` against it (its ledger checks refuse a schema the code
-  does not match), and compare row counts of the core tables. Record how long
-  the restore took; that is the real recovery time.
+- **PostgreSQL and the files:** the daily backup above, or whatever owns that
+  database. For one Coolify manages, its own daily backup to an S3 store off the
+  server is the least: a bucket and a token of their own, never the media ones. It
+  is not encrypted by a key of yours, and leaves the files out.
 - **`cache.db`:** never back up; rebuild it.
 - **`rate-limit.db`:** data expires within a day, but loss resets the paid OTP
   daily cap. Choose an explicit RPO: no backup plus OTP shutdown after host
@@ -1869,7 +2254,7 @@ Copy the completed file off the VPS over an encrypted channel into encrypted
 storage, verify its checksum, then remove the staging copy. A second volume on
 the same VPS is not a disaster backup.
 
-### Restore
+### Restoring the limiter
 
 Restore only from a verified standalone backup. Once the application is stopped
 its Coolify Terminal is unavailable, so arrange SSH access or a reviewed
@@ -1901,9 +2286,25 @@ and the Cloudflare-header checks (§8) before reopening traffic.
 Practice on staging. For moving named volumes between hosts, follow
 [Coolify application migration](https://coolify.io/docs/knowledge-base/how-to/migrate-apps-different-host).
 
+### Moving to another server
+
+1. Set the new server up (§0–§5) without deploying and without `create-admin`.
+2. Copy `BETTER_AUTH_SECRET`, `PASSWORD_PEPPER_*` and `OTP_HMAC_*` verbatim: they
+   are bound to the data. Keep the same R2 variables.
+3. Stop the old back end, so writes stop, then dump and restore PostgreSQL. The
+   image variant must be the same on both (§13). Settings on a role are not in the
+   dump: apply §3.3 again, `app_user` itself before the restore.
+4. Leave the limiter's volume behind unless its RPO (above) says otherwise: the
+   cost is a reset of the daily OTP cap.
+5. Point the proxied DNS records at the new server and deploy. Until Let's
+   Encrypt has issued there, visitors get Cloudflare's 526; a Cloudflare Origin CA
+   certificate loaded beforehand avoids it.
+6. Keep the old server stopped, not deleted, until the new one has a good backup.
+
 ## 11. Object storage for the media library (Cloudflare R2)
 
-None of this has been executed against Coolify.
+Writing, reading and deleting from inside a running container were done on a live
+server; the custom domain, the purge and the edge rules were not.
 
 ### Buckets and token
 
@@ -1923,6 +2324,19 @@ through the application, so neither bucket needs a CORS rule; if a later
 change introduces direct-to-R2 uploads or `fetch()` downloads, add one in the
 Cloudflare console (the API token cannot: measured `AccessDenied` on
 `GetBucketCors`).
+
+**Prove the credentials before the first upload.** The boot checks that they are
+present, and refuses whitespace around them; readiness never calls R2. In the
+back-end application's **Terminal**:
+
+```sh
+bun run preflight:storage
+```
+
+It writes, reads and deletes one object under `preflight/` in every configured
+bucket, and says what to fix without printing a value. For
+`SignatureDoesNotMatch`, compare the end of the stored secret with the original
+before issuing a new token: characters pasted after it answer exactly that.
 
 ### Public custom domain
 
@@ -1975,7 +2389,9 @@ to boot with one bucket under both names (a publish would copy an object onto
 itself and then delete the only copy), with one purge variable without the
 other, with an `R2_PUBLIC_URL` that is not an https origin, or with a
 `CLOUDFLARE_PURGE_BATCH_SIZE` outside 1–500. A bucket that is configured but
-WRONG is a runtime fault no boot check can catch.
+WRONG is a runtime fault no boot check can catch: `bun run preflight:storage`
+does (above). Every environment also refuses whitespace around the credentials
+and the purge pair.
 
 **`R2_PUBLIC_URL` set with no purge pair logs `media.cache-purge is not
 configured` at boot** and keeps serving. In that combination unpublish and
@@ -2182,17 +2598,22 @@ email = email`, and the same for `roles` (`role_name`, `description`), `files`
 
 ## Final checklist
 
+- [ ] SSH by key only; no port but 22, 80 and 443 reachable from outside; Coolify
+      on its own HTTPS domain (§0).
 - [ ] The open decisions at the top are decided and recorded, the first
       administrator's creation included.
-- [ ] Release committed, pushed, CI green (`verify`, `image`, `binary`,
-      `front-end`, `front-end-image`, `tests`, and the Security workflow).
+- [ ] Auto-deploy off (§2). Release committed, pushed, and the last run on `main`
+      of both `back-end.yml` and `front-end.yml` green.
 - [ ] `bun run db:migrate` completed against the production database before the
-      first container started (§1).
+      first container started, and whoever deploys next knows the order of an
+      upgrade (§1).
 - [ ] PostgreSQL image variant chosen before any data, and the variant,
       `datcollate` and `datctype` recorded; `trigram-floor.test.ts` green on a
       production-shaped database (§13). Server settings applied and verified
       after the restart; the role's `idle_in_transaction_session_timeout` set
       (§3.3).
+- [ ] With real data: the application on a database account of its own, which can
+      neither change the schema nor rewrite `audit_logs` (§3.3).
 - [ ] Install, build and start command fields empty, so the image's `verify`
       stage and `CMD` apply; `NODE_ENV=production` set as a runtime variable;
       `--no-env-file` decided (§2).
@@ -2218,12 +2639,14 @@ email = email`, and the same for `roles` (`role_name`, `description`), `files`
       writer on the volume (§4).
 - [ ] Cloudflare proxied, Full (strict), visitor-IP removal off, Pseudo IPv4 not
       overwriting headers, and **direct origin access blocked at the VPS
-      firewall**: the control that keeps `cf-connecting-ip` trustworthy (§5).
+      firewall**: the control that keeps `cf-connecting-ip` trustworthy. A
+      request sent straight to the server's address times out (§5, step 6).
 - [ ] `/api/internal/*`, `/api/dev/*` and `/api/health/storage` blocked at
       Cloudflare or Traefik; `/openapi.json` optionally rate-limited (§5).
 - [ ] A rate-limiting rule on `POST /api/auth/*` in place, and how to tighten
       it during an attack known to whoever is on call (§5).
-- [ ] At least 4 vCPU (Topology); on 2 vCPU, `max_parallel_workers_per_gather`
+- [ ] At least 4 vCPU, and 8 GB or one image build at a time (Topology, §2); on
+      2 vCPU, `max_parallel_workers_per_gather`
       = 0 (§3.3). The `users`/`files` autovacuum settings applied (§3.3).
 - [ ] Container log rotation checked and sized for an incident, or logs
       shipped off the host (§10).
@@ -2238,7 +2661,7 @@ email = email`, and the same for `roles` (`role_name`, `description`), `files`
       `Timeout` 5 s and `Retries` 5; the restart policy restarts on a non-zero
       exit (§7).
 - [ ] Bun 1.5.0 and SQLite ≥ 3.51.3 recorded; readiness `ok` with
-      `checks.postgres` true, and PostgreSQL also reached once from outside the
+      `checks.postgres` and `checks.migrations` true, and PostgreSQL also reached once from outside the
       container (§8).
 - [ ] Persistence proven across a redeploy; sentinel retained and its value
       recorded (§8).
@@ -2247,10 +2670,11 @@ email = email`, and the same for `roles` (`role_name`, `description`), `files`
       line §9 names, including a MISSING `scheduled sweep completed` for each of
       the four jobs' periods.
 - [ ] Disk and deploy notifications enabled; PostgreSQL and SQLite backup/RPO
-      policies recorded; a restore tested on staging (§10).
+      policies recorded; a restore rehearsed and written in the table (§10).
 - [ ] Pepper keyring and active id understood as a **two-variable** rollback
       (§3.2).
-- [ ] R2: both buckets exist, the token holds Object Read & Write on both, the
+- [ ] R2: `bun run preflight:storage` passes from inside the container; both
+      buckets exist, the token holds Object Read & Write on both, the
       development read-only token is deleted; `R2_PUBLIC_URL` is a custom
       domain that shares no cookie scope with the dashboard host; purge pair set
       together or not at all, `CLOUDFLARE_PURGE_BATCH_SIZE` unset or within the

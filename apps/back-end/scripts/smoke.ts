@@ -183,6 +183,12 @@ async function runChecks(health: Response): Promise<Check[]> {
   const contract = await probe('/openapi.json');
   const contractText = await contract.text();
 
+  // Served only where it was switched on; anywhere else it must not even be
+  // told from a path that does not exist.
+  const monitorOn = process.env.OPERATIONS_MONITOR?.trim() === 'on';
+  const operations = await probe('/api/health/operations');
+  const operationsBody = await operations.text();
+
   const deploymentChecks: Check[] = [];
   if (process.env.NODE_ENV === 'production') {
     // The AOT manifest also knows the development handlers. Their presence
@@ -215,6 +221,16 @@ async function runChecks(health: Response): Promise<Check[]> {
         anonymousHealth.headers.get('access-control-allow-origin') ===
         PUBLIC_ORIGIN,
       detail: 'checked the anonymous readiness response',
+    },
+    {
+      name: monitorOn
+        ? 'the operations address refuses an anonymous caller'
+        : 'the operations address is absent while switched off',
+      ok: monitorOn
+        ? operations.status === 401
+        : operations.status === 404 &&
+          operationsBody === JSON.stringify(missingRaw),
+      detail: `HTTP ${operations.status}`,
     },
     {
       name: 'every storage readiness check passes',

@@ -10,8 +10,37 @@ import { compareCodeUnits } from '@/utils/text';
 import { PLAIN_OUTPUT_ENV } from '../helpers/plain-output';
 import {
   BUN_TEST_VALUE_FLAGS,
+  narrowedFiles,
   splitForwardedArguments,
 } from '../helpers/run-arguments';
+
+describe('narrowedFiles', () => {
+  const files = [
+    String.raw`tests\integration\access-second-factor.test.ts`,
+    'tests/integration/access-administration.test.ts',
+    'tests/integration/leave.test.ts',
+  ];
+  const picked = (...names: string[]) =>
+    narrowedFiles(names, 'integration', files);
+
+  test('several names pick their files once each, by a part of the name or by the path', () => {
+    expect(
+      picked('access-', 'access-second', 'tests/integration/leave.test.ts')
+    ).toEqual({
+      files: files.map((file) => file.replaceAll('\\', '/')),
+    });
+    expect(picked(String.raw`D:\app\tests\integration\leave.test.ts`)).toEqual({
+      files: ['tests/integration/leave.test.ts'],
+    });
+    expect(picked()).toEqual({ files: [] });
+  });
+
+  test('a name that picks nothing is refused, named, whatever the others pick', () => {
+    expect(picked('leave', 'leaves', 'unit/leave')).toEqual({
+      refused: 'no file of tests/integration/ matches: leaves, unit/leave',
+    });
+  });
+});
 
 describe('splitForwardedArguments', () => {
   test('a file list cannot add tests from outside the tier', () => {

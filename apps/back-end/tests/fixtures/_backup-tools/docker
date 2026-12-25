@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Stands in for `docker exec <container> pg_dump|psql|pg_restore`.
+set -euo pipefail
+echo "docker $*" >>"$FAKE_LOG"
+shift
+[[ $1 == -i ]] && shift
+shift
+case $1 in
+  pg_dump)
+    printf 'PGDMP of today'
+    [[ -z ${FAKE_DUMP_FAILS:-} ]] || { echo "pg_dump: lost connection" >&2; exit 1; }
+    ;;
+  psql)
+    [[ -z ${FAKE_PSQL_FAILS:-} ]] || exit 2
+    if [[ $* == *"FROM pg_database"* ]]; then
+      [[ -z ${FAKE_EXISTS:-} ]] || echo 1
+    elif [[ $* != *" -c "* ]]; then cat >>"$FAKE_LOG"; fi
+    ;;
+  pg_restore)
+    [[ -z ${FAKE_RESTORE_FAILS:-} ]] || exit 1
+    cat >"$FAKE_STORE/restored"
+    ;;
+esac

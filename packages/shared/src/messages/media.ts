@@ -98,7 +98,7 @@ export const mediaMsg = {
   folderTooLarge: `لا يمكن حذف مجلد يحتوي على أكثر من ${countOf(FOLDER_RECURSIVE_DELETE_MAX, ITEMS)}، احذف بعض المحتويات أولاً`,
   selectionTooLarge: `لا يمكن حذف أكثر من ${countOf(FOLDER_RECURSIVE_DELETE_MAX, ITEMS)} في المرة الواحدة، قلّل التحديد أو احذف بعض المحتويات أولاً`,
   folderBusy:
-    'يوجد ملفات قيد الرفع أو المعالجة داخل المجلد، حاول مرة أخرى بعد قليل',
+    'توجد ملفات قيد الرفع أو المعالجة داخل المجلد، حاول مرة أخرى بعد قليل',
   invalidRecursive: 'قيمة الحذف المتكرر غير صحيحة',
   folderTooDeep: `لا يمكن أن يتجاوز عمق المجلدات ${countOf(FOLDER_MAX_DEPTH, LEVELS)}`,
   folderTooManyChildren: `لا يمكن أن يحتوي المجلد على أكثر من ${countOf(FOLDER_MAX_CHILDREN, SUBFOLDERS)}`,

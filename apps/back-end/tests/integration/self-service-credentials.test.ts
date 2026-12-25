@@ -116,6 +116,7 @@ import { scriptEgress } from '../helpers/egress';
 import { expectData, expectError } from '../helpers/expect-body';
 import { sentMail, settleDelivery } from '../helpers/mailbox';
 import { sentRequester } from '../helpers/otp';
+import { payProductionPasswordCost } from '../helpers/password-cost';
 import {
   authedRequest,
   baseHeaders,
@@ -374,6 +375,8 @@ function subject(name: string) {
   if (!value) throw new Error(`subject "${name}" was not seeded`);
   return value;
 }
+
+payProductionPasswordCost();
 
 beforeAll(async () => {
   await resetTables();

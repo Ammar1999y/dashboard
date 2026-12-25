@@ -30,6 +30,9 @@ import {
   routeReport,
 } from '../helpers/route-report';
 
+/** Off unless switched on; `operations-health.test.ts` asserts both states. */
+const OPERATIONS_ROUTE = '/api/health/operations';
+
 const RUNNER = 'tests/fixtures/_route-feature-gates-child.ts';
 
 const sqliteDir = await mkdtemp(path.join(os.tmpdir(), 'route-gates-'));
@@ -45,7 +48,9 @@ test('every feature-gated row declares its switch', () => {
     (binding) => binding.options.enabled !== undefined
   ).map((binding) => binding.entry.path);
   expect(gated.toSorted(compareCodeUnits)).toEqual(
-    [...OTP_ROUTES, ...PHONE_ROUTES].toSorted(compareCodeUnits)
+    [...OTP_ROUTES, ...PHONE_ROUTES, OPERATIONS_ROUTE].toSorted(
+      compareCodeUnits
+    )
   );
 });
 

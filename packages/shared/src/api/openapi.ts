@@ -15,7 +15,7 @@ export const getOpenApiDocument = endpoint({
     auth: 'session',
     captcha: false,
     reauth: false,
-    rateLimited: false,
+    rateLimited: true,
     checksPassword: false,
   },
 });

@@ -111,11 +111,24 @@ describe('data-table lists', () => {
   });
 });
 
+test('the application pool runs its statements without JIT', async () => {
+  const [row] = await db.execute<{ jit: string }>(
+    sql`select current_setting('jit') as jit`
+  );
+  expect(row).toEqual({ jit: 'off' });
+});
+
 describe('the list pool bounds what a caller-shaped statement can cost', () => {
-  test('every connection carries the statement timeout and no parallel workers', async () => {
-    type Settings = { timeout: string; workers: string; pid: number };
+  test('every connection limits statement time and disables parallel workers and JIT', async () => {
+    type Settings = {
+      timeout: string;
+      workers: string;
+      jit: string;
+      pid: number;
+    };
     const probe = sql`select current_setting('statement_timeout') as timeout,
       current_setting('max_parallel_workers_per_gather') as workers,
+      current_setting('jit') as jit,
       pg_backend_pid() as pid from pg_sleep(0.1)`;
     const perConnection = await Promise.all(
       Array.from({ length: DATA_TABLE_POOL_CONNECTIONS }, () =>
@@ -129,6 +142,7 @@ describe('the list pool bounds what a caller-shaped statement can cost', () => {
     for (const row of rows) {
       expect(row.timeout).toBe(`${DATA_TABLE_STATEMENT_TIMEOUT_MS / 1000}s`);
       expect(row.workers).toBe('0');
+      expect(row.jit).toBe('off');
     }
   });
 

@@ -6,6 +6,7 @@ import { getSessionFromCtx } from 'better-auth/api';
 import { validID } from '@app/shared/utils';
 
 import { recordingFaults } from '../context';
+import { rememberRefusedSession } from './refused';
 
 export interface RequestSession {
   userId: EntityID;
@@ -41,7 +42,9 @@ export async function resolveRequestSession(
     typeof sessionId !== 'string' ||
     !sessionId ||
     typeof userEmail !== 'string'
-  )
+  ) {
+    await rememberRefusedSession(ctx);
     return null;
+  }
   return { userId, sessionId, userEmail };
 }

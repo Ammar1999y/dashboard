@@ -179,6 +179,8 @@ async function chargeAttempt(
       lockedUntil: locks
         ? sql`NOW() + make_interval(secs => ${LOCK_DURATION_SECONDS})`
         : null,
+      // An attempt is no edit of the account.
+      updatedAt: users.updatedAt,
     })
     .where(eq(users.id, user.id))
     .returning({ lockedUntil: users.lockedUntil });
@@ -250,7 +252,11 @@ async function settleVerifiedAttempt(
   if (eligible)
     await tx
       .update(users)
-      .set({ failedLoginAttempts: 0, lockedUntil: null })
+      .set({
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+        updatedAt: users.updatedAt,
+      })
       .where(eq(users.id, attempt.user.id));
 
   if (auditMeta)

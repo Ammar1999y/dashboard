@@ -378,19 +378,24 @@ export function createDialog<T = void>(
       const { state } = useStore.getState();
       return state ? state.payload : null;
     },
+    // The opener stays for `restoreFocus`, which comes after: a list that drops
+    // the row just deleted resets its dialog while it still animates out.
     reset: () => {
       close();
-      opener = null;
       useStore.setState({ rendered: null });
     },
     restoreFocus: (event) => {
       const target = opener;
       opener = null;
-      if (!target?.isConnected) return;
+      if (!target) return;
       event.preventDefault();
       // Focus that a click outside moved elsewhere stays there.
       const focused = document.activeElement;
-      if (!focused || focused === document.body) target.focus();
+      if (focused && focused !== document.body) return;
+      if (target.isConnected) target.focus();
+      // The action took its own button away: the page is next, not the top of
+      // the document, where the menu would have to be passed again.
+      else document.querySelector('main')?.focus({ preventScroll: true });
     },
   };
 }

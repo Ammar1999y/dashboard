@@ -44,7 +44,8 @@ export interface RoutePrefixPath {
   path: string;
   methods: readonly HttpMethod[];
   /**
-   * The per-IP admission budget for this path, overriding `PRE_AUTH_LIMIT`.
+   * The admission budget for this path, overriding `PRE_AUTH_LIMIT`: per
+   * session where one is sent, per address otherwise.
    * Required: a session read on every dashboard navigation and a credential
    * submission need budgets an order of magnitude apart.
    */

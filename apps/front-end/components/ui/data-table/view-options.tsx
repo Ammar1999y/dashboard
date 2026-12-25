@@ -101,7 +101,7 @@ const ShowAllItem = memo(() => {
         onSelect={actions.showAll}
         className='justify-center text-center'
       >
-        اظهار الكل
+        إظهار الكل
       </CommandItem>
     </CommandGroup>
   );
@@ -226,7 +226,7 @@ const DataTableViewOptionsInner = <TData extends RowData>({
                 onSelect={handleReset}
                 className='justify-center text-center'
               >
-                إعادة ضبط الاعمدة
+                إعادة ضبط الأعمدة
               </CommandItem>
             </CommandGroup>
           </CommandList>

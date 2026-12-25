@@ -23,8 +23,9 @@ import {
   HARNESS_SUFFIX,
   harnessDatabaseAgeMs,
   isHarnessDatabase,
+  isTemplateDatabase,
   newRunToken,
-  TEMPLATE_DATABASE,
+  templateDatabaseName,
   workerDatabaseName,
 } from '../helpers/names';
 
@@ -35,6 +36,8 @@ const SAFE_IDENTIFIER = /^[a-z0-9_]+$/;
 const PG_IDENTIFIER_MAX_BYTES = 63;
 
 const SAMPLE_MS = 1_787_000_000_000;
+
+const TEMPLATE = templateDatabaseName('a'.repeat(64));
 
 describe('run token round-trip', () => {
   test('a freshly built name reports an age of zero, for every hour in five years', () => {
@@ -87,11 +90,21 @@ describe('ownership and reclaim safety', () => {
     expect(harnessDatabaseAgeMs(name, Date.now())).toBeNull();
   });
 
-  test('the template is harness-owned but carries no readable age', () => {
-    // `reclaimStale` exempts it by name; this pins that it could not be reclaimed
-    // by age even if that exemption were removed.
-    expect(isHarnessDatabase(TEMPLATE_DATABASE)).toBe(true);
-    expect(harnessDatabaseAgeMs(TEMPLATE_DATABASE, Date.now())).toBeNull();
+  test('a template is harness-owned but carries no readable age', () => {
+    // Only its lease says when it was last cloned; its name must never be read
+    // as a creation time.
+    expect(isHarnessDatabase(TEMPLATE)).toBe(true);
+    expect(isTemplateDatabase(TEMPLATE)).toBe(true);
+    expect(harnessDatabaseAgeMs(TEMPLATE, Date.now())).toBeNull();
+    expect(
+      isTemplateDatabase(workerDatabaseName(newRunToken(SAMPLE_MS, 'a'), 1))
+    ).toBe(false);
+  });
+
+  test('each schema has a template of its own', () => {
+    expect(templateDatabaseName('b'.repeat(64))).not.toBe(TEMPLATE);
+    for (const refused of ['', 'abc', "a'; drop database x", 'A'.repeat(64)])
+      expect(() => templateDatabaseName(refused)).toThrow();
   });
 
   test('a harness-shaped name with an unparseable stamp is not reclaimable', () => {
@@ -104,7 +117,7 @@ describe('generated names are usable as PostgreSQL identifiers', () => {
   test('every part matches the charset quoteIdentifier accepts', () => {
     const name = workerDatabaseName(newRunToken(SAMPLE_MS, 'zx9q1k'), 12);
     expect(name).toMatch(SAFE_IDENTIFIER);
-    expect(TEMPLATE_DATABASE).toMatch(SAFE_IDENTIFIER);
+    expect(TEMPLATE).toMatch(SAFE_IDENTIFIER);
   });
 
   test('a name fits inside the identifier length limit', () => {

@@ -24,7 +24,7 @@ import {
 } from '@/lib/http/run';
 import { applySecurityHeaders } from '@/lib/http/security-headers';
 
-import { errorClassOf, logLine } from '@/utils/log';
+import { errorClassOf, logLine, thrownAt } from '@/utils/log';
 
 import { withdrawValue } from './respond';
 
@@ -63,6 +63,7 @@ export function errorMapping(onNotFound: (request: Request) => Response) {
         logLine('error', {
           msg: 'unhandled server error',
           errorClass: errorClassOf(error),
+          thrownAt: thrownAt(error),
         });
         return toWebResponse(
           apiError({

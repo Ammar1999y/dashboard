@@ -176,6 +176,13 @@
       "when": 1797287970467,
       "tag": "0024_drop_user_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798221016460,
+      "tag": "0025_job_runs",
+      "breakpoints": true
     }
   ]
 }

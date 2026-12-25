@@ -1,7 +1,7 @@
 /**
  * Generic admission for a binding, before any body byte is read: origin, the
  * coarse per-IP limit (for a signed-in route, only when a session token is
- * sent), the route's own credential, session, ONE static
+ * sent, and by session when this server signed it), the route's own credential, session, ONE static
  * permission (the caller exempted or refused as its own target), the
  * re-authentication window, the route's own limiter (unless its handler
  * charges it after a contextual check), then captcha. Other contextual
@@ -96,10 +96,10 @@ async function runGate(
 
   assertSameOriginWrite({ headers, method });
   if (await chargesPreAuthLimit(binding, headers))
-    await enforcePreAuthIpLimit({
-      apiPath: new URL(request.url).pathname,
-      headers,
-    });
+    await enforcePreAuthIpLimit(
+      { apiPath: new URL(request.url).pathname, headers },
+      { signedIn: entry.policy.auth !== 'public' }
+    );
 
   const refused = options.credential?.(headers);
   if (refused) throw new CredentialRefused(refused);

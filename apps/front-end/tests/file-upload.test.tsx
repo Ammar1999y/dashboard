@@ -25,6 +25,12 @@ describe('a read-only upload field', () => {
     expect(markup).not.toContain(BROWSE);
   });
 
+  test('shows a file’s actions where nothing hovers, instead of leaving them unseen under the thumb', () => {
+    const markup = renderToStaticMarkup(<FileUpload initialFiles={[file]} />);
+    const [actions] = markup.match(/<div class="[^"]*opacity-0[^"]*"/) ?? [];
+    expect(actions).toContain('touch:opacity-100');
+  });
+
   test('editable, invites a drop or a click', () => {
     const markup = renderToStaticMarkup(<FileUpload />);
     expect(markup).toContain(BROWSE);

@@ -22,6 +22,8 @@ import { db } from '@/db';
 import { users } from '@/db/schema';
 import { processOutput } from '@/scripts/process-output';
 
+import { MAINTENANCE_TOKEN_HEADER } from '@app/shared/validation/health';
+
 import { resetTables } from '../helpers/database';
 import {
   baseHeaders,
@@ -270,6 +272,20 @@ describe('the compiled server', () => {
     expect(text).not.toInclude('onclick');
     expect(unexpectedStoreCalls).toEqual([]);
   }, 60_000);
+
+  // Its list of hand-written migrations is defined at the build: there is no
+  // folder beside it to read.
+  test('knows the migrations of its release', async () => {
+    const response = await fetch(`${ORIGIN}/api/health/storage`, {
+      headers: baseHeaders({
+        [MAINTENANCE_TOKEN_HEADER]: process.env.SQLITE_MAINTENANCE_TOKEN ?? '',
+      }),
+    });
+    expect(await response.json()).toMatchObject({
+      checks: { postgres: true, migrations: true },
+    });
+    expect(response.status).toBe(200);
+  });
 
   // Generated on first request, through the documentation modules
   // `lib/http/openapi/docs.ts` imports lazily: a boot never evaluates them.

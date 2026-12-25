@@ -7,7 +7,11 @@ import { describe, expect, test } from 'bun:test';
 
 import { compareCodeUnits } from '@/utils/text';
 
-import { newRunToken, workerDatabaseName } from '../helpers/names';
+import {
+  newRunToken,
+  templateDatabaseName,
+  workerDatabaseName,
+} from '../helpers/names';
 import {
   createWorkerDatabases,
   harnessDatabaseIdleMs,
@@ -19,6 +23,7 @@ import {
 const NOW_MS = 1_787_000_000_000;
 const HOUR_MS = 60 * 60 * 1000;
 const TOKEN = newRunToken(NOW_MS, 'abc123');
+const TEMPLATE = templateDatabaseName('a'.repeat(64));
 
 /**
  * Records every statement. One that `refuses` rejects at once; the rest hold
@@ -70,9 +75,14 @@ async function failureOf(
 describe('createWorkerDatabases', () => {
   test('returns every clone once all of them exist, dropping none', async () => {
     const client = fakeClient();
-    const done = createWorkerDatabases(client, TOKEN, 3);
+    const done = createWorkerDatabases(client, TEMPLATE, TOKEN, 3);
     client.finish();
     expect(await done).toEqual(workers);
+    expect(client.statements).toEqual(
+      workers.map(
+        (worker) => `create database "${worker}" template "${TEMPLATE}"`
+      )
+    );
     expect(dropped(client.statements)).toEqual([]);
   });
 
@@ -81,7 +91,7 @@ describe('createWorkerDatabases', () => {
       (query) => query.startsWith('create') && query.includes(second)
     );
     const error = await failureOf(
-      createWorkerDatabases(client, TOKEN, 3),
+      createWorkerDatabases(client, TEMPLATE, TOKEN, 3),
       client
     );
     expect(error.errors).toHaveLength(1);
@@ -96,7 +106,7 @@ describe('createWorkerDatabases', () => {
         (query.startsWith('drop') && query.includes(third))
     );
     const error = await failureOf(
-      createWorkerDatabases(client, TOKEN, 3),
+      createWorkerDatabases(client, TEMPLATE, TOKEN, 3),
       client
     );
     expect(error.message).toContain(`; ${third} would not drop`);
@@ -120,6 +130,13 @@ describe('the lease', () => {
     expect(
       harnessDatabaseIdleMs(name, leaseComment(later - LEASE_RENEW_MS), later)
     ).toBe(LEASE_RENEW_MS);
+  });
+
+  test('a template is idle since it was last cloned, never by its name', () => {
+    expect(harnessDatabaseIdleMs(TEMPLATE, null, NOW_MS)).toBeNull();
+    expect(
+      harnessDatabaseIdleMs(TEMPLATE, leaseComment(NOW_MS), NOW_MS + HOUR_MS)
+    ).toBe(HOUR_MS);
   });
 
   test('a lease from the future, or an unreadable name, is never reclaimable', () => {

@@ -332,14 +332,14 @@
     stale snapshot is Known #15.
 
 69. **CodeQL, Snyk Code and SonarQube Are Not Run** —
-    `.github/workflows/security.yml` — excluded on purpose when the scanners
+    `.github/workflows/checks.yml` — excluded on purpose when the scanners
     were chosen; do not re-propose them. CodeQL is free only for public
     repositories (a private one needs GitHub Code Security, paid per active
     committer), and its deep interprocedural taint analysis is more than a
     codebase this size needs. Snyk Code and SonarQube overlap Semgrep OSS and
     the ESLint security plugins without adding a distinct signal at this size.
     What runs instead: Semgrep OSS, gitleaks and `bun audit` (all in
-    `security.yml`) and Renovate's vulnerability alerts.
+    `checks.yml`) and Renovate's vulnerability alerts.
 
 <!-- 80–88 come from the performance audit (2026-10-16, retired 2026-10-31) and its re-measurement on 2026-10-31. Every figure is from the Windows development machine under load from other sessions: read timings as relative, not as deployment expectations. Nothing was measured on the VPS. -->
 
@@ -348,8 +348,8 @@
     `lib/rate-limit/store.ts` — SQLite runs the auto-checkpoint inside the
     commit that pushes the WAL past `wal_autocheckpoint` pages, synchronously
     on the event loop: tens of milliseconds (p99.9 14–30 ms) once per
-    650–1 000 admissions, which at two admissions per dashboard request is
-    every 300–500 requests (Windows dev box; the procedure to measure it on
+    650–1 000 admissions, which at three admissions per dashboard request (the
+    session, its address, the route's own limit) is every 200–350 requests (Windows dev box; the procedure to measure it on
     the VPS is in `reports/coolify-deployment.md` §10). Owner
     decision: keep `synchronous = NORMAL`. `OFF` removes the stall, but a power
     loss can then corrupt `rate-limit.db`, which holds the OTP spend cap, and

@@ -1,0 +1,13 @@
+# /etc/systemd/system/app-backup@.timer. Clear of the application's nightly
+# jobs, which start at 03:30 UTC.
+[Unit]
+Description=Daily backup of %i
+
+[Timer]
+OnCalendar=*-*-* 23:30:00 UTC
+# Several projects on one server do not all start at once.
+RandomizedDelaySec=20m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

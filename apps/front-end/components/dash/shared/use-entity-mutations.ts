@@ -12,6 +12,8 @@ import { api } from '@/lib/api/client';
 import { isCommitted } from '@/lib/api/mutation';
 import { cacheCreated, cacheUpdated } from '@/lib/api/query-cache';
 
+import { leaveForm } from './unsaved-guard';
+
 interface Row {
   id: EntityID;
 }
@@ -37,16 +39,21 @@ export function useEntityMutations<
   const queryClient = useQueryClient();
   const router = useRouter();
 
+  const leave = useCallback(() => {
+    leaveForm();
+    void router.push(entity.route);
+  }, [entity.route, router]);
+
   const leaveAfter = useCallback(
     async <T>(write: Promise<T>) => {
       try {
         return await write;
       } catch (error) {
-        if (isCommitted(error)) void router.push(entity.route);
+        if (isCommitted(error)) leave();
         throw error;
       }
     },
-    [entity.route, router]
+    [leave]
   );
 
   const create = useCallback(
@@ -80,9 +87,9 @@ export function useEntityMutations<
       );
 
       toast.success(result.message);
-      void router.push(entity.route);
+      leave();
     },
-    [entity, leaveAfter, queryClient, router]
+    [entity, leave, leaveAfter, queryClient]
   );
 
   const update = useCallback(
@@ -109,9 +116,9 @@ export function useEntityMutations<
       );
 
       toast.success(result.message);
-      void router.push(entity.route);
+      leave();
     },
-    [entity, leaveAfter, queryClient, router]
+    [entity, leave, leaveAfter, queryClient]
   );
 
   return { create, update };

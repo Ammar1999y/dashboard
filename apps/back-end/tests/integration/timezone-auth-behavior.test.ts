@@ -100,7 +100,7 @@ beforeAll(async () => {
 test('CI still DECLARES a non-UTC timezone for the database tiers', () => {
   // Asserted from the workflow FILE, unconditionally, because the runtime check
   // below cannot protect its own precondition: `REQUIRE_NON_UTC_TZ` is set in
-  // exactly one place — the same `ci.yml` block that sets `TZ` — so removing the
+  // exactly one place — the same `back-end.yml` block that sets `TZ` — so removing the
   // timezone configuration removed the guard with it and this file passed green
   // while asserting nothing. Deleting either line now fails here.
   //
@@ -116,7 +116,7 @@ test('CI still DECLARES a non-UTC timezone for the database tiers', () => {
     '..',
     '.github',
     'workflows',
-    'ci.yml'
+    'back-end.yml'
   );
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- a fixed path derived from this module's own location, never from input
   const workflow = readFileSync(workflowPath, 'utf8');

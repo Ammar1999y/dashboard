@@ -465,6 +465,7 @@ const FilterFieldItem = memo(
     onFilterUpdate,
     onSelected,
   }: FilterFieldItemProps) => {
+    const keywords = useMemo(() => [label], [label]);
     const onSelect = useCallback(() => {
       onFilterUpdate(filterId, {
         id: columnId,
@@ -478,6 +479,7 @@ const FilterFieldItem = memo(
     return (
       <CommandItem
         value={columnId}
+        keywords={keywords}
         onSelect={onSelect}
         className='justify-between'
       >
@@ -606,7 +608,7 @@ function DataTableFilterItemInner<TData extends RowData>({
                   className={cn(filterTrigger, 'w-full justify-between')}
                 >
                   <span className='truncate'>
-                    {columnMeta?.label ?? 'اختر حقل'}
+                    {columnMeta?.label ?? 'اختر حقلاً'}
                   </span>
                   <Icon
                     icon='solar:alt-arrow-down-linear'

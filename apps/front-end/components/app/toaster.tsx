@@ -2,6 +2,7 @@ import type { ToasterProps } from 'sonner';
 
 import { memo } from 'react';
 
+import { useTheme } from 'next-themes';
 import { Toaster as SonnerToaster } from 'sonner';
 
 import { down, useMediaQuery } from '@/hooks/use-media-query';
@@ -23,7 +24,7 @@ const TOAST_OPTIONS: ToasterProps['toastOptions'] = {
   duration: 5000,
   classNames: {
     actionButton:
-      '!bg-transparent !text-foreground/50 hover:!text-foreground rtl:!pl-0 ltr:!pr-0',
+      'relative !bg-transparent !text-muted-foreground hover:!text-foreground max-md:after:absolute max-md:after:-inset-2.5 rtl:!pl-0 ltr:!pr-0',
     content: 'flex-1 font-main ms-4 whitespace-pre-line',
     icon: '!w-5 !h-5',
   },
@@ -35,9 +36,11 @@ const ICONS: ToasterProps['icons'] = {
 
 const Toaster = memo(() => {
   const isMobile = useMediaQuery(MOBILE_QUERY);
+  const { resolvedTheme } = useTheme();
 
   return (
     <SonnerToaster
+      theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
       swipeDirections={SWIPE_DIRECTIONS}
       position={isMobile ? 'top-center' : 'bottom-right'}
       hotkey={HOTKEY}

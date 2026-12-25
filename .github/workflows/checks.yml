@@ -1,0 +1,162 @@
+name: Checks
+
+# The checks that answer alike on every machine: types, lint, format, drift,
+# references, unused code, the scanners. The pre-push hook (`verify` in
+# `lefthook.yml`) has just run each of them, so a push to `main` SKIPS them
+# here, and a skipped job starts no runner and costs nothing.
+#
+# They run on a pull request (Renovate's pass through no hook), every Monday,
+# and by hand from the Actions tab.
+#
+# THE SWITCH: to run them on every push as well, set the repository variable
+# `CI_STRICT` to `true` (Settings, Secrets and variables, Actions, Variables);
+# remove it to go back. Every job below asks for it in the same `if:`. A check
+# added here goes into the hook too, or it runs on no push at all.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # An advisory is published against a lockfile nobody is pushing, and an
+    # action goes stale the same way.
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The event is part of the group: a push to `main` would otherwise cancel the
+# weekly run on `main` and then skip every job itself.
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source:
+    if: github.event_name != 'push' || vars.CI_STRICT == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Workspace steps run inside `apps/back-end`; install, lockfile and dedupe
+    # steps run at the repository root, where the one `bun.lock` lives.
+    defaults:
+      run:
+        working-directory: apps/back-end
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Assert the lockfile is present
+        # As in `back-end.yml`: the install below exits 0 without one.
+        working-directory: ${{ github.workspace }}
+        run: test -f bun.lock
+      - working-directory: ${{ github.workspace }}
+        run: bun install --frozen-lockfile
+      - name: Back-end typecheck and lint
+        run: bun run lint
+      - name: Back-end format
+        run: bun run format:check
+      - name: Shared package typecheck, lint and format
+        # `@app/shared` is type-checked again inside each app's program, but
+        # only its own run lints it and applies the stricter tsconfig on its own.
+        working-directory: packages/shared
+        run: bun run lint && bun run format:check
+      - name: Root files lint and format
+        # The guard script, hooks, workflows and manifests live above every
+        # workspace; without this step nothing would check them.
+        working-directory: ${{ github.workspace }}
+        run: bun run lint:root && bun run format:check:root
+      - name: Dependency specifier parity
+        # One `bun.lock` still resolves two specifiers to two copies, and the
+        # dedupe check further down reports only the collapsible ones.
+        working-directory: ${{ github.workspace }}
+        run: bun run check:deps
+      - name: No source left out of the images
+        working-directory: ${{ github.workspace }}
+        run: bun run check:image-context
+      - name: Front-end lint and format
+        # `lint` type-checks first, which is also the check on `@app/shared` as
+        # this app compiles it: another target, and no
+        # `noUncheckedIndexedAccess`. Then ESLint, the CSS browserslist audit,
+        # the generated icon bundle and the committed web manifest.
+        working-directory: apps/front-end
+        run: bun run lint && bun run format:check
+      - name: OpenAPI contract drift
+        # The published document merges Better Auth's plugin endpoints, so a
+        # dependency bump changes the contract with no source diff here.
+        run: bun run check:openapi-drift
+      - name: Schema drift
+        # Migration generation is manual, and nothing else here notices that it
+        # was skipped: a CHECK constraint, column width, FK action or enum label
+        # raised in `db/schema.ts` alone typechecks and lints, and the test
+        # template is migrated from `db/drizzle/` rather than from the schema —
+        # so it enforces the OLD rule, exactly as a deployed database will.
+        # Needs no service container: `drizzle-kit generate` never connects.
+        run: bun run check:schema-drift
+      - name: Document and comment references
+        # The owner's documents and the comments cite paths by hand, and
+        # nothing else reads them: a moved file leaves its citations pointing
+        # nowhere. `TODO.md` is git-ignored, so only a local run reads it.
+        run: bun run check:doc-refs
+      - name: Unreachable files, unused exports and types
+        # Knip, from the entries in `knip.jsonc`. A binding that is reachable
+        # but never registered is `tests/unit/bindings.test.ts`'s to catch.
+        run: bun run find:unused-files
+      - name: Collapsible duplicate dependencies
+        # What Bun checks, and not more: duplicates whose ranges OVERLAP, so
+        # one version could serve both. A lockfile carrying two incompatible
+        # majors of one package passes this and is not what it reports on.
+        working-directory: ${{ github.workspace }}
+        run: bun dedupe --check
+
+  # What reads files and history alone, so nothing is installed but the tools
+  # of `mise.toml`, the same versions `bun run verify` uses.
+  scans:
+    if: github.event_name != 'push' || vars.CI_STRICT == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # gitleaks scans history, not just the tip commit, and Semgrep's
+          # --baseline-commit needs the PR base commit.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: jdx/mise-action@3c2e0cf82a5b2e5249f0d3635a4d83d0ae861518 # v4.2.5
+      - name: Scan git history for secrets
+        run: gitleaks git . --redact --verbose --no-banner
+      - name: Lint workflows
+        run: actionlint
+      - name: Migration lint
+        # A migration runs while the previous release still serves; Squawk
+        # refuses a drop, rename or long lock in any migration newer than the
+        # grandfathered set in the script.
+        working-directory: apps/back-end
+        run: bun run lint:migrations
+      - name: Semgrep OSS scan
+        # The two scans of the pre-push hook: each run loads its rules once,
+        # whatever it scans. In turn, as each checks out the baseline commit.
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          args=(--config=p/typescript --config=p/secrets --error --metrics=off)
+          if [ -n "${BASE_SHA:-}" ]; then
+            args+=(--baseline-commit="$BASE_SHA")
+          fi
+          semgrep scan "${args[@]}" --config=p/nodejs apps/back-end packages/shared scripts
+          (cd apps/front-end && semgrep scan "${args[@]}" --config=p/react --config=p/nextjs)
+      - name: Workflow security
+        # This and the audit last: both can fail with no change of ours, and
+        # would hide the steps after them. Online, unlike the hook: the audits
+        # for a vulnerable, impersonated or stale action need GitHub's API.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --no-progress .github/workflows
+      - name: Dependency audit
+        # `scripts/audit.ts`, not `bun audit`: it retries a registry 5xx and
+        # passes a real advisory straight through. It reads `bun.lock` alone,
+        # and one lockfile covers every workspace.
+        working-directory: apps/back-end
+        run: bun run audit

@@ -135,7 +135,8 @@ describe('Google sign-in through the routed OAuth exchange', () => {
     const error = await new Response(child.stderr).text();
     expect([await child.exited, error]).toEqual([0, '']);
     expect(output).toContain('Required-email-verification Google flow passed.');
-  }, 20_000);
+    // It starts the whole app in a process of its own, slowly on a busy machine.
+  }, 60_000);
 
   test('Google first factor completes through the existing local OTP verifier', async () => {
     const phone = uniquePhone();

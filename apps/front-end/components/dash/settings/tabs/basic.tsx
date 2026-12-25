@@ -67,7 +67,7 @@ const PrimaryColorField = memo(() => {
 
   const handleChange = useCallback(
     (value: string) => {
-      setValue('primaryColor', value);
+      setValue('primaryColor', value, { shouldDirty: true });
     },
     [setValue]
   );

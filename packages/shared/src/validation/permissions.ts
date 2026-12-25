@@ -222,7 +222,12 @@ const pageMatrix = (array: z.ZodArray<typeof pagePermissionSchema>) =>
 export const permissionsArraySchema = pageMatrix(z.array(pagePermissionSchema));
 
 export const roleDescriptionSchema = z.preprocess(
-  sanitizeStrict,
+  // An empty box is no description: kept as '' it read as a change of one that
+  // was never written.
+  (v: string) => {
+    const text = sanitizeStrict(v);
+    return text === '' ? null : text;
+  },
   z
     .string()
     .max(ROLE_DESCRIPTION_MAX, permissionValidationMsg.descriptionMaxLength)

@@ -27,4 +27,5 @@ Its sources run in Bun AND in the browser bundle, and every consumer type-checks
 - A package declared in several workspaces carries one specifier; `bun run check:deps` (`scripts/check-dependency-parity.mjs`) refuses drift at commit, push and CI. Add a package another workspace already has with that workspace's specifier, not the registry default. Bun catalogs replace the script once Renovate can update them; the script header says when.
 - The root `bunfig.toml` pins the **hoisted** linker. Both apps import packages they reach only through their dependencies (better-auth's internals, Next's `styled-jsx`), so Bun's isolated default breaks them; switching to isolated means declaring those imports first, which the owner has declined.
 - Per workspace: `cd apps/back-end && bun run <script>`, or from here `bun run --filter @app/back-end <script>`.
+- While working, run the tests a change reaches: `bun run test:changed [base]` in both apps, or several names in one run (`cd apps/back-end && bun run test:integration a b`). The whole suites run once, at the end.
 - Git hooks come from the root `lefthook.yml`; jobs run inside the workspace they name.

@@ -1,4 +1,6 @@
 import {
+  operationsOkSchema,
+  operationsProblemsSchema,
   storageReadySchema,
   storageUnauthorizedSchema,
   storageUnavailableSchema,
@@ -19,6 +21,28 @@ export const getStorageHealth = endpoint({
   response: {
     raw: storageReadySchema,
     refusals: { 401: storageUnauthorizedSchema, 503: storageUnavailableSchema },
+  },
+  policy: {
+    auth: 'public',
+    captcha: false,
+    reauth: false,
+    rateLimited: false,
+    checksPassword: false,
+  },
+});
+
+/**
+ * What an outside monitor polls: 200 while nothing asks for a person, 503 with
+ * what does. Never the container's health check, which would take a serving
+ * application out of routing over a late job.
+ */
+export const getOperationsHealth = endpoint({
+  method: 'GET',
+  path: '/api/health/operations',
+  status: 200,
+  response: {
+    raw: operationsOkSchema,
+    refusals: { 401: storageUnauthorizedSchema, 503: operationsProblemsSchema },
   },
   policy: {
     auth: 'public',

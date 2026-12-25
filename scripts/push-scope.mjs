@@ -58,8 +58,9 @@ export const INERT = [
 
 /**
  * Paths read by the root format check, the workflow linters and the document
- * references, and by no tagged job. An integration test reads `ci.yml`, but
- * that tier runs in CI alone.
+ * references, and by no tagged job. An integration test reads
+ * `back-end.yml`, but that tier runs in CI alone. The path filters of the
+ * workflows follow the rule above, except that a workflow starts both apps.
  */
 const ROOT_CHECKS_ONLY = [/^\.github\//, /^README\.md$/];
 

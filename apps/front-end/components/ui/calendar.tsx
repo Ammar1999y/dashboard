@@ -10,6 +10,7 @@ import * as React from 'react';
 
 import { DayPicker, getDefaultClassNames } from '@daypicker/react';
 import { arSA as ar } from '@daypicker/react/locale';
+import { useDirection } from '@radix-ui/react-direction';
 import { cn } from '@/lib/utils';
 
 import { formatMonth, formatMonthYear } from '@/utils/format';
@@ -86,6 +87,7 @@ function Calendar({
     () => ({ ...DEFAULT_FORMATTERS, ...formatters }),
     [formatters]
   );
+  const direction = useDirection();
   const mergedComponents = React.useMemo(
     () => ({
       Root: CalendarRoot,
@@ -189,6 +191,8 @@ function Calendar({
     <DayPicker
       weekStartsOn={6}
       locale={ar}
+      // DayPicker's arrow keys go left to right unless told.
+      dir={direction}
       showOutsideDays={showOutsideDays}
       className={cn(
         'group/calendar bidi-isolate bg-background p-3 [--cell-size:2rem] [[data-slot=card-content]_&]:bg-transparent [[data-slot=popover-content]_&]:bg-transparent',

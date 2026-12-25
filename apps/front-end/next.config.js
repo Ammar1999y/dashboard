@@ -89,10 +89,10 @@ const headers = isDev
             key: 'Cross-Origin-Resource-Policy', // dont use it with PDF files
             value: `same-origin`,
           },
-          {
-            key: 'Cross-Origin-Embedder-Policy',
-            value: 'credentialless', // try to convert it to require-corp, and force the resource owner to set the CORP as cross-origin, or CORS to the the domin of the front-end
-          },
+          // No `Cross-Origin-Embedder-Policy`: under any value of it a browser
+          // refuses the PDF preview, a frame of the storage origin, whose answers
+          // carry no COEP of their own. It would only make the page cross-origin
+          // isolated, which nothing here uses.
           {
             key: 'X-Content-Type-Options',
             value: 'nosniff',
@@ -188,6 +188,12 @@ const headers = isDev
       },
     ];
 
+// Development only: the API runs beside Next on its own port, and refuses a
+// browser's write from any origin but its `PUBLIC_URL`. In production the proxy
+// in front of both routes `/api`. A mock build's requests reach no server.
+const isApiProxied = isDev && !isApiMocking;
+const DEV_API_URL = process.env.DEV_API_URL || 'http://localhost:3001';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: false,
@@ -246,6 +252,11 @@ const nextConfig = {
   async redirects() {
     return [{ source: '/', destination: '/dash', permanent: false }];
   },
+  async rewrites() {
+    return isApiProxied
+      ? [{ source: '/api/:path*', destination: `${DEV_API_URL}/api/:path*` }]
+      : [];
+  },
   logging: {
     fetches: {
       fullUrl: true,
@@ -255,6 +266,10 @@ const nextConfig = {
     // On, Turbopack inlines each page's chunk list as a script whose hash
     // changes every build, which the hashed `script-src` above would block.
     turbopackSharedRuntime: false,
+    // The rewrite above cuts a longer body short, by default at 10 MB, which a
+    // document of the size the API allows passes. The API's own body limit
+    // (`SERVER_BODY_LIMIT_BYTES`), so the refusal comes from there.
+    ...(isApiProxied && { proxyClientMaxBodySize: '24mb' }),
     // scrollRestoration: false,
   },
 };

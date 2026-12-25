@@ -1,22 +1,25 @@
 /**
  * What an integration test uses to get a clean database.
  *
- * `TRUNCATE`, not a fresh database per file: measured on this machine, cloning a
- * migrated template is 0.5–1.3 s to create plus ~1.5 s to drop, while truncating
- * all nine tables is ~200 ms and provisions nothing. Across thirty integration
- * files that is the difference between a minute of pure provisioning and six
- * seconds of it.
+ * One database per worker, emptied between cases (`resetTables`), not a fresh
+ * one per file: cloning a migrated template takes 0.5–1.3 s and dropping it about
+ * 1.5 s, emptying it a few tens of milliseconds.
  */
-import type { Tx } from '@/db';
+import { SQL } from 'bun';
+import type { Executor, Tx } from '@/db';
 
 import { getTableName, is, sql } from 'drizzle-orm';
 import { PgTable } from 'drizzle-orm/pg-core';
 
 import { db, withTransaction } from '@/db';
+import { isLockNotAvailable } from '@/db/errors';
 import * as schema from '@/db/schema';
+
+import { DATABASE_URL } from '@/lib/env.server';
 
 import { compareCodeUnits } from '@/utils/text';
 
+import { onceConnected } from './connections';
 import { isHarnessDatabase } from './names';
 
 /**
@@ -74,24 +77,130 @@ export async function assertHarnessDatabase(): Promise<string> {
 }
 
 /**
- * One statement, `RESTART IDENTITY CASCADE`, in a `beforeAll` — and in
- * `beforeEach` for a file that needs a clean slate between tests.
+ * How long a clear waits for a transaction still open on a table, just under
+ * the tier's default time for a case, so the failure names what holds it.
+ */
+const CLEAR_WAIT_MS = 25_000;
+
+/**
+ * Rows deleted since the last `TRUNCATE` before the next one: beyond it, what
+ * they left behind would slow every scan more than new files cost.
+ */
+const CLEAR_BY_TRUNCATE_FROM_ROWS = 5000;
+
+/**
+ * Leaves what `TRUNCATE … RESTART IDENTITY CASCADE` over `tables` does, and
+ * waits like it for whoever still writes to one of them.
  *
- * `CASCADE` because the tables are a foreign-key graph and PostgreSQL refuses to
- * truncate half of one. `RESTART IDENTITY` matters even though every primary key
- * here is a UUID: `audit_logs` and the verification tables carry sequences that a
- * later assertion on ordering would otherwise inherit from the previous file.
+ * `DELETE`, because `TRUNCATE` gives every table and index new files whatever
+ * they held, so its cost grows with the schema and not with the rows. The keys
+ * and any triggers are off for this transaction alone, which a role needs a
+ * privilege for: one without it truncates. Which tables hold rows is not
+ * remembered: each is emptied every time.
+ */
+const clearStatement = (tables: readonly string[], waitMs: number) => {
+  const list = tables.map((name) => `"${name}"`).join(', ');
+  return `do $clear$
+declare
+  reached oid[];
+  target oid;
+  emptied bigint;
+  total bigint := coalesce(nullif(current_setting('harness.deleted', true), ''), '0')::bigint;
+begin
+  perform set_config('lock_timeout', '${waitMs}', true);
+  lock table ${list} in access exclusive mode;
+  if not has_parameter_privilege('session_replication_role', 'set') then
+    truncate table ${list} restart identity cascade;
+    return;
+  end if;
+  with recursive dependents(id) as (
+    select unnest(array[${tables.map((name) => `'"${name}"'`).join(', ')}]::regclass[])::oid
+    union
+    select conrelid from pg_constraint join dependents on confrelid = id
+     where contype = 'f'
+  )
+  select array_agg(id) into reached from dependents;
+  perform set_config('session_replication_role', 'replica', true);
+  foreach target in array reached loop
+    execute 'delete from ' || target::regclass;
+    get diagnostics emptied = row_count;
+    total := total + emptied;
+  end loop;
+  for target in
+    select objid from pg_depend
+     where classid = 'pg_class'::regclass and refclassid = 'pg_class'::regclass
+       and refobjid = any(reached) and deptype in ('a', 'i')
+       and objid in (select oid from pg_class where relkind = 'S')
+  loop
+    execute 'alter sequence ' || target::regclass || ' restart';
+  end loop;
+  if total > ${CLEAR_BY_TRUNCATE_FROM_ROWS} then
+    truncate table ${list} restart identity cascade;
+    total := 0;
+  end if;
+  perform set_config('harness.deleted', total::text, false);
+end
+$clear$`;
+};
+
+/**
+ * One connection for clearing, apart from the application's: a session reads
+ * every table and index it touches for the first time, which costs 400 ms on
+ * each connection of a pool in turn and nothing on the same one again.
+ */
+const clearing: { client: SQL | null } = { client: null };
+
+function clearingClient(): SQL {
+  clearing.client ??= new SQL(DATABASE_URL, { max: 1 });
+  return clearing.client;
+}
+
+/** Every other session of this database still inside a transaction, by its last statement. */
+async function openTransactions(): Promise<string[]> {
+  const rows = await db.execute<{ pid: number; state: string; query: string }>(
+    sql`select pid, state, left(query, 200) as query from pg_stat_activity
+      where datname = current_database() and pid <> pg_backend_pid()
+        and xact_start is not null`
+  );
+  return rows.map(({ pid, state, query }) => `${pid} (${state}): ${query}`);
+}
+
+/**
+ * Empties `tables`, and every table that references one. Fails, naming it, when
+ * a transaction the case before left open holds one of them.
+ */
+export async function clearTables(
+  tables: readonly string[],
+  {
+    executor,
+    waitMs = CLEAR_WAIT_MS,
+  }: { executor?: Executor; waitMs?: number } = {}
+): Promise<void> {
+  await assertHarnessDatabase();
+  try {
+    const statement = clearStatement(tables, waitMs);
+    await (executor
+      ? executor.execute(sql.raw(statement))
+      : onceConnected(() => clearingClient().unsafe(statement)));
+  } catch (error) {
+    if (!isLockNotAvailable(error)) throw error;
+    const open = await openTransactions();
+    throw new Error(
+      `a transaction still open kept the tables from being cleared for ${waitMs} ms: ${open.join(' | ')}`,
+      { cause: error }
+    );
+  }
+}
+
+/**
+ * Every table of the schema, in a `beforeAll`, and in `beforeEach` for a file
+ * that needs a clean slate between tests.
  *
  * `_harness_schema` and `drizzle.__drizzle_migrations` are absent by construction
  * — neither is in the Drizzle schema — which is what keeps the ownership marker
- * and the migration ledger intact across a truncate.
+ * and the migration ledger intact.
  */
-export async function resetTables(): Promise<void> {
-  await assertHarnessDatabase();
-  const names = schemaTableNames();
-  const list = names.map((name) => `"${name}"`).join(', ');
-  await db.execute(sql.raw(`truncate table ${list} restart identity cascade`));
-}
+export const resetTables = (): Promise<void> => clearTables(schemaTableNames());
 
 /** The database this worker is actually connected to, asked of the server. */
 export async function currentDatabase(): Promise<string> {

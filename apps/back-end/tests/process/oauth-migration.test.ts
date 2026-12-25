@@ -13,15 +13,15 @@ import * as z from 'zod';
 import { newRunToken } from '../helpers/names';
 import {
   adminUrl,
-  createWorkerDatabases,
   dropWorkerDatabases,
+  provisionDatabases,
   workerUrl,
 } from '../helpers/provision';
 
 test('OAuth migration applies cleanly and upgrades the previous schema through the real deployment runner', async () => {
   const token = newRunToken(Date.now(), crypto.randomBytes(6).toString('hex'));
   const admin = new SQL(adminUrl(), { max: 1 });
-  const names = await createWorkerDatabases(admin, token, 2);
+  const names = await provisionDatabases(admin, token, 2);
   const temporaryRoot = path.resolve(os.tmpdir());
   const directory = await mkdtemp(path.join(temporaryRoot, 'oauth-migration-'));
   try {

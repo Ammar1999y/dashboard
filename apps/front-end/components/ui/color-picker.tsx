@@ -102,8 +102,10 @@ const CHECKERBOARD_STYLE: CSSProperties = {
 };
 
 const toColorValues = (color: string, alpha: boolean): ColorValues => {
+  // With no color yet, the channels start from black and the hex stays empty.
+  const source = color || '#000000';
   if (alpha) {
-    const rgba = hexToRgba(color);
+    const rgba = hexToRgba(source);
     return {
       hex: color.slice(0, 7),
       rgb: { r: rgba.r, g: rgba.g, b: rgba.b },
@@ -113,7 +115,7 @@ const toColorValues = (color: string, alpha: boolean): ColorValues => {
     };
   }
 
-  const rgb = hexToRgb(color);
+  const rgb = hexToRgb(source);
   return { hex: color.toUpperCase(), rgb, hsl: rgbToHsl(rgb.r, rgb.g, rgb.b) };
 };
 

@@ -117,6 +117,7 @@ import {
   refer,
   referrerCount,
   unrefer,
+  withoutSources,
   withSource,
   withUploadPurpose,
 } from '../helpers/usage-registry';
@@ -2592,7 +2593,8 @@ describe('entity uploads: claiming, governance, unfiled', () => {
     const uploads = recordStatements();
     let first: MediaFile;
     try {
-      first = await uploadForRecord(admin(), 'first.svg');
+      // Without a source, so the only read of `files` left would be the row's.
+      first = await withoutSources(() => uploadForRecord(admin(), 'first.svg'));
     } finally {
       uploads.stop();
     }
@@ -2771,32 +2773,38 @@ describe('entity uploads: claiming, governance, unfiled', () => {
   });
 
   test('with no owner table registered the guards fail closed: nothing is unfiled, nothing is reaped, and the media API keeps to the library', async () => {
-    // The shipped state of the kit. `unreferenced()` answering "true" here made
-    // `mediaGoverned` always true — the entity boundary inert — and put every
-    // claimed entity upload on the reaper's clock.
-    const file = await uploadForRecord(admin(), 'ungoverned.svg');
-    await withTransaction((tx) =>
-      claimFiles(tx, { ids: [file.id], actor: actorOf(admin()) })
-    );
-    expect(await rowOf(file.id)).toMatchObject({
-      status: 'active',
-      folderId: null,
+    await withoutSources(async () => {
+      // The state before a feature owns files. `unreferenced()` answering "true" here made
+      // `mediaGoverned` always true — the entity boundary inert — and put every
+      // claimed entity upload on the reaper's clock.
+      const file = await uploadForRecord(admin(), 'ungoverned.svg');
+      await withTransaction((tx) =>
+        claimFiles(tx, { ids: [file.id], actor: actorOf(admin()) })
+      );
+      expect(await rowOf(file.id)).toMatchObject({
+        status: 'active',
+        folderId: null,
+      });
+
+      const details = await call(
+        admin(),
+        'GET',
+        `/api/dash/media/files/${file.id}`
+      );
+      expect(details.status).toBe(HTTP_STATUS.NOT_FOUND);
+      const unfiled = await call(
+        admin(),
+        'GET',
+        '/api/dash/media?scope=unfiled'
+      );
+      expect(
+        (unfiled.body.data as { files: MediaFile[] }).files.map((row) => row.id)
+      ).not.toContain(file.id);
+
+      const swept = await sweepFiles();
+      expect(swept.unfiled).toEqual({ stamped: 0, reaped: 0 });
+      expect(await rowOf(file.id)).toMatchObject({ unfiledAt: null });
     });
-
-    const details = await call(
-      admin(),
-      'GET',
-      `/api/dash/media/files/${file.id}`
-    );
-    expect(details.status).toBe(HTTP_STATUS.NOT_FOUND);
-    const unfiled = await call(admin(), 'GET', '/api/dash/media?scope=unfiled');
-    expect(
-      (unfiled.body.data as { files: MediaFile[] }).files.map((row) => row.id)
-    ).not.toContain(file.id);
-
-    const swept = await sweepFiles();
-    expect(swept.unfiled).toEqual({ stamped: 0, reaped: 0 });
-    expect(await rowOf(file.id)).toMatchObject({ unfiledAt: null });
   });
 
   test('linkFiles authorises the SOURCE files, and validates the whole batch before anything is published', async () => {

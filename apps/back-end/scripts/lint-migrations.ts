@@ -19,7 +19,10 @@ import path from 'node:path';
 
 import { readSqlMigrations } from '@/db/migration-ledger';
 
-const WORKSPACE_ROOT = path.resolve(import.meta.dirname, '..');
+/** The argument is for the test alone, which lints a copy. */
+const WORKSPACE_ROOT = path.resolve(
+  process.argv[2] ?? path.join(import.meta.dirname, '..')
+);
 
 /** The two directories `scripts/migrate.ts` applies. */
 const MIGRATION_DIRS = ['db/drizzle', 'db/migrations'] as const;
@@ -81,7 +84,7 @@ const GRANDFATHERED: Readonly<Record<string, string>> = {
  *   except a file with a concurrent statement, which PostgreSQL then accepts
  *   only as the file's sole statement: Squawk's reading of a lone
  *   `CONCURRENTLY` under this flag.
- * - `--pg-version`: the VPS's major, which `ci.yml`'s service image pins.
+ * - `--pg-version`: the VPS's major, which `back-end.yml`'s service image pins.
  * - `require-lock-timeout`: `scripts/migrate.ts` sets one for the whole run.
  * - `require-statement-timeout`: a statement that holds a lock for long is what
  *   the lock rules refuse; a per-file `SET` would be hand-edited into every
@@ -97,19 +100,34 @@ const SQUAWK_FLAGS = [
   '--exclude=require-lock-timeout,require-statement-timeout,prefer-text-field,prefer-bigint-over-int,require-enum-value-ordering',
 ];
 
-const migrations: Array<{ file: string; digest: string }> = [];
+const migrations: Array<{ file: string; digest: string; hasCr: boolean }> = [];
 for (const dir of MIGRATION_DIRS) {
   const read = await readSqlMigrations(path.join(WORKSPACE_ROOT, dir));
-  for (const { file, hash: digest } of read)
-    migrations.push({ file: `${dir}/${file}`, digest });
+  for (const { file, hash: digest, text } of read)
+    migrations.push({
+      file: `${dir}/${file}`,
+      digest,
+      hasCr: text.includes('\r'),
+    });
 }
 
 const linted = migrations
   .filter(({ file }) => GRANDFATHERED[file] === undefined)
   .map(({ file }) => file);
 const problems = [
+  // The ledgers hash the raw text, and git commits the file as LF: a database
+  // migrated from this copy would refuse every other checkout, and the reverse.
   ...migrations
-    .filter(({ file, digest }) => (GRANDFATHERED[file] ?? digest) !== digest)
+    .filter(({ hasCr }) => hasCr)
+    .map(
+      ({ file }) =>
+        `${file} holds a carriage return. Save it with LF line endings before any database applies it.`
+    ),
+  ...migrations
+    .filter(
+      ({ file, digest, hasCr }) =>
+        !hasCr && (GRANDFATHERED[file] ?? digest) !== digest
+    )
     .map(
       ({ file }) =>
         `${file} changed after it was applied; the ledger refuses it at deploy. Add a new migration instead.`

@@ -15,6 +15,11 @@ const FIELD_DOCS_IMPORTS = {
   message:
     'Field docs are the OpenAPI prose the back end loads; they never reach the browser.',
 };
+const TESTS_IMPORTS = {
+  group: ['@/tests', '@/tests/**', '**/tests/**'],
+  message:
+    'Test doubles and fixtures never ship: the production image is built without `tests/`.',
+};
 
 const eslintConfig = [
   {
@@ -161,6 +166,15 @@ const eslintConfig = [
           message:
             'Definite assignment assertion (`prop!: T`) silences the checker. Assign it in the constructor, or type it as possibly undefined.',
         },
+        {
+          // A form's `reset` drops its fields' refs, and the compiled inputs
+          // never render again to give them back: they keep their old text, and
+          // what is typed next is not submitted.
+          selector:
+            "Program:has(ImportSpecifier[imported.name=/^useForm(Context)?$/]) CallExpression:matches([callee.name='reset'], [callee.object.name='methods'][callee.property.name='reset'])[arguments.length<2]",
+          message:
+            'A form that stays mounted needs `reset(values, { keepFieldsRef: true })`.',
+        },
       ],
     },
   },
@@ -268,7 +282,7 @@ const eslintConfig = [
                 'It pulls every endpoint and schema into the bundle. Import the entry from `@app/shared/api/<domain>`.',
             },
           ],
-          patterns: [FIELD_DOCS_IMPORTS],
+          patterns: [FIELD_DOCS_IMPORTS, TESTS_IMPORTS],
         },
       ],
     },
@@ -279,7 +293,7 @@ const eslintConfig = [
     rules: {
       '@typescript-eslint/no-restricted-imports': [
         'error',
-        { patterns: [FIELD_DOCS_IMPORTS] },
+        { patterns: [FIELD_DOCS_IMPORTS, TESTS_IMPORTS] },
       ],
     },
   },

@@ -25,6 +25,7 @@ import {
 import { RequireGrant, useResourceAccess } from '../shared/access';
 import { FormHeader } from '../shared/form-header';
 import { createdRowActions } from '../shared/row-actions';
+import { UnsavedGuard } from '../shared/unsaved-guard';
 import { useEntityMutations } from '../shared/use-entity-mutations';
 import { userEntity } from './entity';
 import { UserFields } from './fields';
@@ -83,6 +84,7 @@ function CreateUserForm() {
 
   return (
     <Form methods={methods} onSubmit={onSubmit}>
+      <UnsavedGuard />
       <FormHeader title='إنشاء مستخدم جديد' cancelHref={userEntity.route} />
       <UserFields />
     </Form>

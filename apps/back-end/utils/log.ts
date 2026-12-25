@@ -281,9 +281,17 @@ function answeredAuthCode(error: Error): string | null {
 }
 
 /** The first stack frame: where it was thrown, without quoting its message. */
-function thrownAt(error: Error): string | undefined {
-  const frame = error.stack
-    ?.split('\n')
+export function thrownAt(error: unknown): string | undefined {
+  if (!(error instanceof Error) || typeof error.stack !== 'string')
+    return undefined;
+  // Past the message, a line of which may itself start with `at`.
+  const quoted = error.message ? error.stack.indexOf(error.message) : -1;
+  const frames =
+    quoted === -1
+      ? error.stack
+      : error.stack.slice(quoted + error.message.length);
+  const frame = frames
+    .split('\n')
     .find((line) => line.trimStart().startsWith('at '));
   return frame === undefined
     ? undefined

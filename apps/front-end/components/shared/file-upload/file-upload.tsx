@@ -221,7 +221,9 @@ export const FileUpload = memo(
                   MSG_NO_FILES_ATTACHED
                 ) : (
                   <>
-                    {dropzoneText ?? getDropzoneText(accept, maxFiles)}{' '}
+                    <span className='touch:hidden'>
+                      {dropzoneText ?? getDropzoneText(accept, maxFiles)}{' '}
+                    </span>
                     <span className='text-primary hover:underline'>
                       اضغط للاستعراض
                     </span>

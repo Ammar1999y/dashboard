@@ -23,6 +23,7 @@ import { enforcePathPolicy } from './path-policy';
 import { reauthentication } from './reauth/plugin';
 import { sessionCookieCache } from './session/cookie-cache';
 import { sessionDatabaseHooks } from './session/hooks';
+import { rememberEndedSession } from './session/refused';
 import { authAdapterOptions } from './transaction';
 import { twoFactorPlugins } from './two-factor/plugin';
 
@@ -65,7 +66,10 @@ export const auth = betterAuth({
 
   hooks: {
     before: createAuthMiddleware(enforcePathPolicy),
-    after: createAuthMiddleware(localiseAuthErrors),
+    after: createAuthMiddleware(async (ctx) => {
+      await rememberEndedSession(ctx);
+      return localiseAuthErrors(ctx);
+    }),
   },
 
   advanced: {

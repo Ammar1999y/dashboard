@@ -51,7 +51,7 @@ export function textColumn<TData extends RowData>(
 
 const STATUS_OPTIONS = [
   { label: 'نشط', value: 'true' },
-  { label: 'موقف', value: 'false' },
+  { label: 'موقوف', value: 'false' },
 ];
 
 /** The `isActive` badge column, filterable by either state. */
@@ -76,7 +76,7 @@ export function statusColumn<TData extends RowData>({
       const isActive = getValue() === true;
       return (
         <Badge variant={isActive ? 'activeStatus' : 'inactiveStatus'}>
-          {isActive ? 'نشط' : 'موقف'}
+          {isActive ? 'نشط' : 'موقوف'}
         </Badge>
       );
     },

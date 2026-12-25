@@ -45,6 +45,10 @@ import {
   PASSWORD_WORK_QUEUE,
   withPasswordSlot,
 } from '@/lib/auth/password/hash';
+import {
+  clearTwoFactorEnrolment,
+  recordEnabledMethod,
+} from '@/lib/auth/two-factor/methods';
 import { PUBLIC_ORIGIN } from '@/lib/env';
 import { PRE_AUTH_LIMIT } from '@/lib/http/pre-auth';
 
@@ -54,6 +58,7 @@ import { resetTables } from '../helpers/database';
 import { egressCallsTo, scriptEgress } from '../helpers/egress';
 import { expectAuthError } from '../helpers/expect-body';
 import { seedOtpProof } from '../helpers/otp';
+import { payProductionPasswordCost } from '../helpers/password-cost';
 import { dropMockedClockWindows } from '../helpers/rate-limit';
 import { baseHeaders, seedUser, signIn, TEST_IP } from '../helpers/session';
 import { resetSqliteStores } from '../helpers/sqlite';
@@ -156,6 +161,8 @@ function parseSetCookie(header: string): ParsedCookie {
     attributes,
   };
 }
+
+payProductionPasswordCost();
 
 beforeAll(async () => {
   await resetTables();
@@ -356,6 +363,41 @@ describe('the per-account login lockout', () => {
       failedLoginAttempts: 0,
       lockedUntil: null,
     });
+  });
+});
+
+describe('the date an account was last edited', () => {
+  test('is moved by no password attempt and no second-factor flag', async () => {
+    acceptCaptcha();
+    const user = await seedUser();
+    const edited = new Date('2026-01-01T00:00:00Z');
+    await db
+      .update(users)
+      .set({ updatedAt: edited })
+      .where(eq(users.id, user.userId));
+    const updatedAt = async () => {
+      const [row] = await db
+        .select({ updatedAt: users.updatedAt })
+        .from(users)
+        .where(eq(users.id, user.userId));
+      return row?.updatedAt;
+    };
+
+    await attempt(user.email, WRONG_PASSWORD);
+    expect(await lockRow(user.userId)).toMatchObject({
+      failedLoginAttempts: 1,
+    });
+    expect(await updatedAt()).toEqual(edited);
+
+    const response = await attempt(user.email, user.password);
+    expect(response.status).toBe(HTTP_STATUS.OK);
+    expect(await updatedAt()).toEqual(edited);
+
+    await withTransaction(async (tx) => {
+      await recordEnabledMethod(tx, { userId: user.userId, method: 'totp' });
+      await clearTwoFactorEnrolment(tx, user.userId, { deletePasskeys: true });
+    });
+    expect(await updatedAt()).toEqual(edited);
   });
 });
 

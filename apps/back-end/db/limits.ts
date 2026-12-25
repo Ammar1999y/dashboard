@@ -17,6 +17,14 @@
 export const MAX_POOL_CONNECTIONS = 10;
 
 /**
+ * Scheduled jobs one process runs at once. Each holds a connection for its lock
+ * through the whole run and takes others for its work, so a fifth of the pool:
+ * raise it only with `MAX_POOL_CONNECTIONS`, or jobs due at one minute take
+ * every connection and wait on each other for good.
+ */
+export const MAX_ELECTED_JOBS = 2;
+
+/**
  * `dataTableDb`'s pool, on top of `MAX_POOL_CONNECTIONS`. A list request holds
  * two to three at once (rows, count, and a media folder's subfolders); requests
  * beyond what it serves wait for a connection, each statement then held to the

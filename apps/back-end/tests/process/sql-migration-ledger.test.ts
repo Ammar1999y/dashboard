@@ -15,20 +15,22 @@ import path from 'node:path';
 
 import { applySqlMigrations, readSqlMigrations } from '@/db/migration-ledger';
 
+import { DASHBOARD_PAGE_NAMES } from '@app/shared/permissions/constants';
+
 import { compareCodeUnits } from '@/utils/text';
 
 import { newRunToken } from '../helpers/names';
 import {
   adminUrl,
-  createWorkerDatabases,
   dropWorkerDatabases,
+  provisionDatabases,
   workerUrl,
 } from '../helpers/provision';
 
 const token = newRunToken(Date.now(), crypto.randomBytes(6).toString('hex'));
 const admin = new SQL(adminUrl(), { max: 1 });
 const temporaryRoot = path.resolve(os.tmpdir());
-const names = await createWorkerDatabases(admin, token, 1);
+const names = await provisionDatabases(admin, token, 1);
 const url = workerUrl(token, 1);
 const client = new SQL(url, { max: 1 });
 const directory = await mkdtemp(path.join(temporaryRoot, 'sql-ledger-'));
@@ -104,6 +106,33 @@ describe('the real runner', () => {
     const rows: Array<{ filename: string }> =
       await client`select filename from drizzle.__sql_migrations order by id`;
     expect(rows.map((row) => row.filename)).toEqual(files);
+  }, 60_000);
+
+  test('gives a system role the page a release added, and says which', async () => {
+    const [role]: Array<{ id: string }> = await client`
+      insert into roles (id, role_name, scope)
+      values (gen_random_uuid(), 'system-probe', 'system') returning id`;
+    if (!role) throw new Error('no role was inserted');
+    const pages = async () => {
+      const rows: Array<{ page_name: string }> = await client`
+        select page_name from role_permissions where role_id = ${role.id}`;
+      return rows.map((row) => row.page_name).toSorted(compareCodeUnits);
+    };
+    const all = [...DASHBOARD_PAGE_NAMES].toSorted(compareCodeUnits);
+
+    const first = await runMigrate();
+    expect(first.stderr).toBe('');
+    expect(await pages()).toEqual(all);
+
+    await client`delete from role_permissions where page_name = 'media'`;
+    const { exit, stdout } = await runMigrate();
+    expect(exit).toBe(0);
+    expect(stdout).toContain('system roles ... granted media\n');
+    expect(await pages()).toEqual(all);
+
+    const again = await runMigrate();
+    expect(again.stdout).toContain('system roles ... ok\n');
+    await client`delete from roles where id = ${role.id}`;
   }, 60_000);
 
   test('an edited hand-written file leaves a pending generated migration unapplied', async () => {

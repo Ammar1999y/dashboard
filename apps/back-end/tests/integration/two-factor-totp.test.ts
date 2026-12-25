@@ -11,6 +11,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   setSystemTime,
@@ -49,7 +50,7 @@ import { PUBLIC_ORIGIN } from '@/lib/env';
 
 import { resetTables } from '../helpers/database';
 import { scriptEgress } from '../helpers/egress';
-import { dropMockedClockWindows } from '../helpers/rate-limit';
+import { dropMockedClockWindows, resetRateLimits } from '../helpers/rate-limit';
 import { baseHeaders, mergeCookies, seedUser } from '../helpers/session';
 import { resetSqliteStores } from '../helpers/sqlite';
 import { recordStatements } from '../helpers/statements';
@@ -205,6 +206,9 @@ async function sessionCount(userId: string): Promise<number> {
   });
   return rows.length;
 }
+
+// One account signs in more often here than `SIGN_IN_NAME_LIMIT` allows.
+beforeEach(resetRateLimits);
 
 beforeAll(async () => {
   await resetTables();

@@ -1730,7 +1730,8 @@ describe('the statuses each Better Auth operation declares', () => {
    *        gates on the session-issuing paths
    *   404  the allowlist `before` hook, and an endpoint whose channel is off
    *   422  POST /sign-in/email with a body `loginSchema` rejects
-   *   429  the 301st GET /get-session from one IP (its `preAuthLimit` is 300)
+   *   429  the 301st GET /get-session from one session, or from one IP
+   *        without one (its `preAuthLimit` is 300)
    *   500  POST /sign-in/email once the request reaches an unreachable database
    *   503  any allowlisted path with no trusted client-IP header — the admission
    *        limiter fails closed

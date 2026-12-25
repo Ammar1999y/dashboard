@@ -1,5 +1,5 @@
 /**
- * The tier runner: `bun tests/helpers/run.ts <unit|integration|process> [args…]`.
+ * The tier runner: `bun tests/helpers/run.ts <unit|integration|process> [names…] [flags…]`.
  *
  * This is not a test runner — `bun test` still runs the tests. It exists for
  * three jobs a preload cannot do:
@@ -14,7 +14,7 @@
  *    unreliable. Here it is a `finally` around the child process.
  * 3. **Make the selection honest.** `bun test <path>` is a filename FILTER, not a
  *    path: a test file outside the filter is skipped silently with exit 0, which
- *    is how `bun run test` came to run ten files while `ci.yml` believed it ran
+ *    is how `bun run test` came to run ten files while CI believed it ran
  *    the suite. This runner fails when its tier matched nothing, and
  *    `tests/unit/harness-layout.test.ts` asserts every file under `tests/` lives
  *    in a tier some script runs.
@@ -27,7 +27,7 @@
 /* eslint-disable unicorn/no-process-exit -- CLI entry point: the exit code IS
    this tool's result contract, which is the case the rule excepts */
 import { SQL } from 'bun';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -36,19 +36,19 @@ import {
   stampCoverageProvenance,
 } from '@/scripts/coverage-provenance';
 
+import { onceConnected } from './connections';
 import { loadTestEnv } from './env-file';
 import { newRunToken } from './names';
 import {
   adminUrl,
-  createWorkerDatabases,
   dropWorkerDatabases,
-  ensureTemplate,
   LEASE_RENEW_MS,
   maxWorkers,
+  provisionDatabases,
   reclaimStale,
   renewLeases,
 } from './provision';
-import { splitForwardedArguments } from './run-arguments';
+import { narrowedFiles, splitForwardedArguments } from './run-arguments';
 
 const REPO_ROOT = path.join(import.meta.dir, '..', '..');
 
@@ -168,6 +168,7 @@ const TIERS: Record<string, Tier> = {
       '--timeout=30000',
     ],
     workers: 1,
+    timings: './tests/helpers/unit-timings.json',
     nodeEnv: 'test',
     // Same reason as the integration tier: read at module load, so it cannot be
     // set per test. The offered-method intersection has the enabled set as one
@@ -346,24 +347,20 @@ const [tierName, ...forwarded] = process.argv.slice(2);
 const tier = tierName ? TIERS[tierName] : undefined;
 if (!tier || !tierName) {
   console.error(
-    `usage: bun tests/helpers/run.ts <${Object.keys(TIERS).join('|')}> [name] [bun test flags…]`
+    `usage: bun tests/helpers/run.ts <${Object.keys(TIERS).join('|')}> [names…] [bun test flags…]`
   );
   process.exit(2);
 }
 
 /**
- * A forwarded NAME narrows the run to one file; forwarded FLAGS are passed on.
+ * Forwarded NAMES narrow the run to their files, all in one run that provisions
+ * once; forwarded FLAGS are passed on.
  *
  * They have to be told apart, and the reason is a real trap. `bun test` UNIONS
  * its positional filters, so appending the tier path next to a forwarded name
  * matched both — `run.ts integration retention-sweep` ran the whole tier, and
  * Bun's own echo showed why: `Args: … "retention-sweep" "tests/integration"`.
- * The narrower filter has to REPLACE the tier path, not sit beside it, and
- * `tests/<tier>/<name>` is still tier-scoped because it contains the tier path.
- *
- * This matters beyond convenience: with no way to run one file, a single file
- * that exhausts memory or hangs takes the whole tier down with it and there is
- * no way to bisect.
+ * The files the names pick have to REPLACE the tier path, not sit beside it.
  */
 const split = splitForwardedArguments(forwarded);
 if ('refused' in split) {
@@ -371,15 +368,17 @@ if ('refused' in split) {
   process.exit(2);
 }
 const { flags: forwardedFlags, names: forwardedNames } = split;
-if (forwardedNames.length > 1) {
-  console.error(
-    `expected at most one file name to narrow to, got: ${forwardedNames.join(', ')}`
-  );
+const isWhole = forwardedNames.length === 0;
+const tierFiles = [
+  ...new Bun.Glob(`tests/${tierName}/**/*.test.ts`).scanSync(REPO_ROOT),
+];
+const narrowed = narrowedFiles(forwardedNames, tierName, tierFiles);
+if ('refused' in narrowed) {
+  console.error(narrowed.refused);
   process.exit(2);
 }
-const selection = forwardedNames[0]
-  ? `tests/${tierName}/${forwardedNames[0]}`
-  : `tests/${tierName}`;
+const chosen = narrowed.files;
+const selection = isWhole ? `tests/${tierName}` : chosen.join(' ');
 
 const REPORTER_OUTFILE = '--reporter-outfile=';
 
@@ -405,8 +404,7 @@ function rowReporterFlags(
  * which `bun test` fails, and one coverage report cannot hold three runs.
  */
 const besideRequested =
-  !forwardedNames[0] &&
-  forwardedFlags.every((flag) => flag.startsWith('--reporter'))
+  isWhole && forwardedFlags.every((flag) => flag.startsWith('--reporter'))
     ? (tier.beside ?? [])
     : [];
 
@@ -437,26 +435,27 @@ const run: {
 async function provision(): Promise<void> {
   const admin = new SQL(adminUrl(), { max: 1 });
   run.admin = admin;
+  await onceConnected(() => admin`select 1`);
 
   const reclaimed = await reclaimStale(admin, Date.now());
   if (reclaimed.length > 0)
     console.log(`reclaimed ${reclaimed.length} abandoned harness database(s)`);
 
-  await ensureTemplate(admin);
-
   const budget = await maxWorkers(admin);
+  // A worker takes whole files, so more of them than files would wait for a
+  // database nobody uses.
+  const useful = isWhole ? tierFiles.length : chosen.length;
   const requested =
     tier?.workers === 'auto'
-      ? Number(process.env.TEST_WORKERS ?? 4)
+      ? Math.min(Number(process.env.TEST_WORKERS ?? 4), useful)
       : 1 + besideRequested.length;
   const workers = Math.max(1, Math.min(requested, budget));
   if (workers < requested)
     console.log(
-      `capped at ${workers} worker(s): the server's max_connections leaves room for ${budget}`
+      `capped at ${workers} worker(s): the server's max_connections, less the runs already going, leaves room for ${budget}`
     );
 
-  run.created = await createWorkerDatabases(admin, runToken, workers);
-  await renewLeases(admin, run.created, Date.now());
+  run.created = await provisionDatabases(admin, runToken, workers);
   run.lease = setInterval(() => {
     run.renewing = renewLeases(admin, run.created, Date.now()).catch(
       (error: unknown) => {
@@ -488,7 +487,7 @@ async function teardown(): Promise<void> {
 // A whole-tier run only: one narrowed file cannot be expected to reach every
 // answer.
 const contractCoverageDir =
-  tier.contractCoverage && !forwardedNames[0]
+  isWhole && tier.contractCoverage
     ? mkdtempSync(path.join(os.tmpdir(), `response-coverage-${runToken}-`))
     : null;
 
@@ -511,7 +510,7 @@ function testCommand(
     ...flags,
     ...rowReporterFlags(
       configurationCoverageFlags(forwardedFlags, {
-        fullTier: !forwardedNames[0],
+        fullTier: isWhole,
         focused: row.files !== undefined,
       }),
       row
@@ -519,18 +518,16 @@ function testCommand(
   ];
 }
 
-function childEnv(): Record<string, string | undefined> {
-  return {
-    ...process.env,
-    ...tier?.env,
-    NODE_ENV: tier?.nodeEnv,
-    ...(tier?.database && { HARNESS_RUN_TOKEN: runToken }),
-    RESPONSE_CONTRACT_CHECK: 'enforce',
-    ...(contractCoverageDir && {
-      RESPONSE_CONTRACT_COVERAGE_DIR: contractCoverageDir,
-    }),
-  };
-}
+const childEnv = (): Record<string, string | undefined> => ({
+  ...process.env,
+  ...tier.env,
+  NODE_ENV: tier.nodeEnv,
+  ...(tier.database && { HARNESS_RUN_TOKEN: runToken }),
+  RESPONSE_CONTRACT_CHECK: 'enforce',
+  ...(contractCoverageDir && {
+    RESPONSE_CONTRACT_COVERAGE_DIR: contractCoverageDir,
+  }),
+});
 
 /** Ctrl-C must still reach the teardown rather than orphaning N databases. */
 function forwardSignals(child: Bun.Subprocess): void {
@@ -577,28 +574,31 @@ try {
   const flags = [...tier.flags];
   if (tier.database) {
     flags.push(`--timeout=${DATABASE_CASE_TIMEOUT_MS}`);
-    if (tier.workers === 'auto' && run.created.length > 1) {
+    if (tier.workers === 'auto' && run.created.length > 1)
       flags.push(`--parallel=${run.created.length}`);
-      if (tier.timings) flags.push(`--timings=${tier.timings}`);
-    }
     flags.push('--preload', './tests/helpers/preload-database.ts');
   }
+  if (
+    tier.timings &&
+    (forwardedFlags.includes('--update-timings') ||
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- a file named in `TIERS`
+      existsSync(path.join(REPO_ROOT, tier.timings)))
+  )
+    flags.push(`--timings=${tier.timings}`);
   // After the database preload: it loads the application.
   if (tier.documentCheck)
     flags.push('--preload', './tests/helpers/preload-document-check.ts');
 
   // One child per configuration, or one child. A row is a whole `bun test`
   // process because the configuration is read at module load.
-  const rows = tier.configurations ?? [{ name: '', env: {} }];
+  const rows: readonly Configuration[] = tier.configurations ?? [
+    { name: '', env: {} },
+  ];
   exitCode = 0;
   const exclusive = rows.flatMap((row) =>
     row.exclusive
       ? (row.files ?? []).map((file) => `tests/${tierName}/${file}`)
       : []
-  );
-  // eslint-disable-next-line security/detect-non-literal-fs-filename -- a tier directory named by a key of `TIERS`
-  const tierFiles = readdirSync(path.join(REPO_ROOT, 'tests', tierName)).map(
-    (file) => `tests/${tierName}/${file}`
   );
   // Too few connections for a database each: they run in the serial child.
   const beside =
@@ -608,31 +608,21 @@ try {
   );
 
   for (const row of rows) {
-    // A narrowed name keeps the files of the row it is a filter for.
-    const selections = row.files
-      ? row.files
-          .map((file) => `tests/${tierName}/${file}`)
-          .filter((file) => file.includes(selection))
-      : [selection];
+    const rowFiles = row.files?.map((file) => `tests/${tierName}/${file}`);
+    // A name keeps the row its file belongs to: one exclusive to another row
+    // never runs in this one, even when it is what was asked for.
+    const selections = isWhole
+      ? (rowFiles ?? [`tests/${tierName}`])
+      : chosen.filter((file) =>
+          rowFiles ? rowFiles.includes(file) : !exclusive.includes(file)
+        );
     if (selections.length === 0) continue;
-    const ignored = exclusive.filter((file) => !selections.includes(file));
-    // `bun test` fails a filter that matches only ignored files. A name that
-    // also matches others still runs them here.
-    const named = forwardedNames[0]
-      ? tierFiles.filter((file) => file.includes(selection))
-      : [];
-    if (
-      !row.files &&
-      named.length > 0 &&
-      named.every((file) => ignored.includes(file))
-    )
-      continue;
     if (row.name) console.log(`\n── configuration: ${row.name} ──`);
     const child = Bun.spawn(
       [
         ...testCommand(flags, row),
         ...[
-          ...ignored,
+          ...exclusive.filter((file) => !selections.includes(file)),
           ...beside.map((file) => `tests/${tierName}/${file}`),
         ].map((file) => `--path-ignore-patterns=${file}`),
         ...selections,

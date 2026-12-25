@@ -67,13 +67,13 @@ export const MSG_UNRECOGNIZED_KEYS = (
   `حقول غير معروفة في الطلب: ${keys.join('، ')}${hidden > 0 ? ` (+${hidden})` : ''}`;
 
 export const MSG_EMAIL_INVALID = 'يرجى إدخال بريد إلكتروني صحيح';
-export const MSG_EMAIL_TOO_LONG = `يجب أن لا يتجاوز البريد الإلكتروني ${countOf(EMAIL_MAX, CHARACTERS)}`;
+export const MSG_EMAIL_TOO_LONG = `يجب ألا يتجاوز البريد الإلكتروني ${countOf(EMAIL_MAX, CHARACTERS)}`;
 export const MSG_EMAIL_PROVIDER_NOT_ACCEPTED =
   'نعتذر، حالياً نقبل التسجيل فقط عبر بريد Gmail أو Outlook أو Hotmail أو Live أو Yahoo. يرجى استخدام أحد هذه العناوين.';
 
 export const MSG_PASSWORD_REQUIRED = 'كلمة المرور مطلوبة';
 export const MSG_PASSWORD_TOO_SHORT = `كلمة المرور يجب أن تكون ${countOf(PASSWORD_MIN, CHARACTERS)} على الأقل`;
-export const MSG_PASSWORD_TOO_LONG = `كلمة المرور يجب أن لا تتجاوز ${countOf(PASSWORD_MAX, CHARACTERS)}`;
+export const MSG_PASSWORD_TOO_LONG = `كلمة المرور يجب ألا تتجاوز ${countOf(PASSWORD_MAX, CHARACTERS)}`;
 export const MSG_PASSWORD_INVALID = 'تحقق من صحة كلمة المرور';
 
 export const MSG_PHONE_REQUIRED = 'رقم الهاتف مطلوب';
@@ -83,7 +83,7 @@ export const MSG_PHONE_DISABLED = 'رقم الهاتف غير مُفعّل في 
 export const MSG_CAPTCHA_REQUIRED = 'الرجاء التحقق من أنك لست روبوتاً';
 
 export const MSG_NAME_REQUIRED = 'الاسم مطلوب';
-export const MSG_NAME_TOO_LONG = `الاسم يجب أن لا يتجاوز ${countOf(NAME_MAX, CHARACTERS)}`;
+export const MSG_NAME_TOO_LONG = `الاسم يجب ألا يتجاوز ${countOf(NAME_MAX, CHARACTERS)}`;
 
 export const MSG_PERMISSIONS_ONLY_FOR_CUSTOM_ROLE =
   'الصلاحيات مسموح بها فقط عند اختيار دور مخصص';
@@ -105,10 +105,10 @@ export const MSG_SESSIONS_DELETE_SHAPE =
 
 export const mediaValidationMsg = {
   folderNameRequired: 'اسم المجلد مطلوب',
-  folderNameTooLong: `اسم المجلد يجب أن لا يتجاوز ${countOf(FOLDER_NAME_MAX, CHARACTERS)}`,
+  folderNameTooLong: `اسم المجلد يجب ألا يتجاوز ${countOf(FOLDER_NAME_MAX, CHARACTERS)}`,
   folderNameInvalid: 'اسم المجلد يحتوي على أحرف غير مسموحة',
   displayNameRequired: 'اسم الملف مطلوب',
-  displayNameTooLong: `اسم الملف يجب أن لا يتجاوز ${countOf(MEDIA_DISPLAY_NAME_MAX, CHARACTERS)}`,
+  displayNameTooLong: `اسم الملف يجب ألا يتجاوز ${countOf(MEDIA_DISPLAY_NAME_MAX, CHARACTERS)}`,
   displayNameInvalid: 'اسم الملف يحتوي على أحرف غير مسموحة',
   idsRequired: 'يجب تحديد ملف واحد على الأقل',
   idsTooMany: `يمكن تحديد ${countOf(IDS_ARRAY_MAX, FILES)} كحد أقصى في الطلب الواحد`,
@@ -119,12 +119,12 @@ export const mediaValidationMsg = {
 };
 
 export const permissionValidationMsg = {
-  roleNameMaxLength: `اسم الدور يجب أن لا يتجاوز ${countOf(ROLE_NAME_MAX, CHARACTERS)}`,
-  descriptionMaxLength: `الوصف يجب أن لا يتجاوز ${countOf(ROLE_DESCRIPTION_MAX, CHARACTERS)}`,
+  roleNameMaxLength: `اسم الدور يجب ألا يتجاوز ${countOf(ROLE_NAME_MAX, CHARACTERS)}`,
+  descriptionMaxLength: `الوصف يجب ألا يتجاوز ${countOf(ROLE_DESCRIPTION_MAX, CHARACTERS)}`,
   roleNameRequired: 'اسم الدور مطلوب',
-  permissionsMaxLength: `عدد الصلاحيات يجب أن لا يتجاوز ${countOf(PERMISSIONS_ARRAY_MAX, PERMISSIONS)}`,
+  permissionsMaxLength: `عدد الصلاحيات يجب ألا يتجاوز ${countOf(PERMISSIONS_ARRAY_MAX, PERMISSIONS)}`,
   permissionsRequired: 'الصلاحيات مطلوبة',
-  duplicatePageNames: 'أسماء الصفحات يجب أن لا تتكرر',
+  duplicatePageNames: 'أسماء الصفحات يجب ألا تتكرر',
   viewRequiredForWrite:
     'يجب تفعيل صلاحية العرض عند تفعيل أي صلاحية كتابة (إنشاء، تعديل، حذف)',
   actionUnavailableForPage: (action: PermissionAction, page: DashboardPage) =>

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Stands in for age: the text of a key is all its secrecy.
+set -euo pipefail
+echo "age $1" >>"$FAKE_LOG"
+if [[ $1 == --encrypt ]]; then
+  printf 'sealed for %s:' "$3"
+  cat
+else
+  [[ $(cat "$3") == *AGE-SECRET-KEY-RIGHT* ]] || { echo "age: no identity matched" >&2; exit 1; }
+  sed 's/^sealed for [^:]*://' "$4"
+fi

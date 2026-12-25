@@ -49,12 +49,13 @@ test('with the limits off, nothing is limited and no SQLite file is opened', asy
   expect(result).toEqual({
     refusals: 0,
     otpRefusals: 0,
+    admissionRefusals: 0,
     overBudget: true,
     cached: null,
     anonymousStatus: HTTP_STATUS.NOT_FOUND,
     health: {
       status: HTTP_STATUS.OK,
-      body: { status: 'ok', checks: { postgres: true } },
+      body: { status: 'ok', checks: { postgres: true, migrations: true } },
     },
   });
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- a temp directory this file created

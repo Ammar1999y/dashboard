@@ -1561,11 +1561,10 @@ describe('the move under real contention', () => {
         to: destination,
       });
       await paused.promise;
-      // The move holds both folders: the insert must not wait for it.
-      const started = performance.now();
+      // The move holds both folders until `resume`: an insert that waited for
+      // it would never return.
       await seedFile({ folderId: moving, status: 'pending' });
       await seedFile({ folderId: destination, status: 'pending' });
-      expect(performance.now() - started).toBeLessThan(1000);
       resume.open();
       const answer = await moved;
       expect(answer.status).toBe(HTTP_STATUS.OK);

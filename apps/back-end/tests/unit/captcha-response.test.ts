@@ -39,7 +39,7 @@ function answerWith(body: unknown): void {
 }
 
 beforeEach(() => {
-  process.env.TURNSTILE_SECRET_KEY ??= 'unit-test-secret';
+  process.env.TURNSTILE_SECRET_KEY = 'unit-test-secret';
 });
 
 afterEach(() => {
@@ -210,7 +210,8 @@ describe('siteverify admission', () => {
       status: HTTP_STATUS.SERVICE_UNAVAILABLE,
       responseHeaders: { 'Retry-After': '5' },
     });
-    expect(Date.now() - started).toBeLessThan(100);
+    // At once: a caller in the queue waits a second for its slot.
+    expect(Date.now() - started).toBeLessThan(500);
     expect(counts.calls).toBe(SITEVERIFY_SLOTS);
 
     gate.resolve();

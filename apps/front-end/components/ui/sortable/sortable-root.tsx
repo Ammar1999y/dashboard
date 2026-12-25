@@ -49,14 +49,13 @@ const keyboardSensorOptions = {
 };
 
 function getMoveAnnouncement(
-  activeId: UniqueIdentifier,
   activeIndex: number,
   overIndex: number,
   total: number,
   verb: string
 ) {
   const direction = overIndex > activeIndex ? 'أسفل' : 'أعلى';
-  return `العنصر "${activeId}" ${verb} ${direction} إلى الموضع ${overIndex + 1} من ${total}.`;
+  return `العنصر ${verb} ${direction} إلى الموضع ${overIndex + 1} من ${total}.`;
 }
 
 function SortableRoot<T>(props: SortableRootProps<T>) {
@@ -149,14 +148,13 @@ function SortableRoot<T>(props: SortableRootProps<T>) {
     () => ({
       onDragStart({ active }) {
         const pos = (active.data.current?.sortable.index ?? 0) + 1;
-        return `تم الإمساك بالعنصر "${active.id}". الموضع الحالي ${pos} من ${value.length}. استخدم مفاتيح الأسهم للتحريك، ومفتاح المسافة للإفلات.`;
+        return `تم الإمساك بالعنصر. الموضع الحالي ${pos} من ${value.length}. استخدم مفاتيح الأسهم للتحريك، ومفتاح المسافة للإفلات.`;
       },
       onDragOver({ active, over }) {
         if (over) {
           const overIndex = over.data.current?.sortable.index ?? 0;
           const activeIndex = active.data.current?.sortable.index ?? 0;
           return getMoveAnnouncement(
-            active.id,
             activeIndex,
             overIndex,
             value.length,
@@ -165,23 +163,22 @@ function SortableRoot<T>(props: SortableRootProps<T>) {
         }
         return 'العنصر لم يعد فوق منطقة قابلة للإفلات. اضغط Escape للإلغاء.';
       },
-      onDragEnd({ active, over }) {
+      onDragEnd({ over }) {
         if (over) {
           const overIndex = (over.data.current?.sortable.index ?? 0) + 1;
-          return `تم إفلات العنصر "${active.id}" في الموضع ${overIndex} من ${value.length}.`;
+          return `تم إفلات العنصر في الموضع ${overIndex} من ${value.length}.`;
         }
-        return `تم إفلات العنصر "${active.id}". لم يتم إجراء أي تغييرات.`;
+        return 'تم إفلات العنصر. لم يتم إجراء أي تغييرات.';
       },
       onDragCancel({ active }) {
         const pos = (active.data.current?.sortable.index ?? 0) + 1;
-        return `تم إلغاء الترتيب. العنصر "${active.id}" عاد إلى الموضع ${pos} من ${value.length}.`;
+        return `تم إلغاء الترتيب. عاد العنصر إلى الموضع ${pos} من ${value.length}.`;
       },
       onDragMove({ active, over }) {
         if (over) {
           const overIndex = over.data.current?.sortable.index ?? 0;
           const activeIndex = active.data.current?.sortable.index ?? 0;
           return getMoveAnnouncement(
-            active.id,
             activeIndex,
             overIndex,
             value.length,

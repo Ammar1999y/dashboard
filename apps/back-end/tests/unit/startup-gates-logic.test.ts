@@ -25,6 +25,7 @@ import {
   atLeastVersion,
   bunVersionVerdict,
   DEFAULT_PORT,
+  operationsMonitorVerdict,
   parseVersionParts,
   portVerdict,
   rateLimitVerdict,
@@ -208,6 +209,25 @@ describe('RATE_LIMIT', () => {
       });
     }
   );
+});
+
+describe('OPERATIONS_MONITOR', () => {
+  test.each([
+    [undefined, false],
+    ['', false],
+    ['off', false],
+    [' on ', true],
+  ])('%p is read as %p', (raw, enabled) => {
+    expect(operationsMonitorVerdict(raw)).toEqual({ ok: true, enabled });
+  });
+
+  test('a misspelling is refused by name', () => {
+    expect(operationsMonitorVerdict('true')).toEqual({
+      ok: false,
+      reason:
+        'OPERATIONS_MONITOR must be exactly "on" or "off". Received: "true".',
+    });
+  });
 });
 
 describe('the comparison primitives', () => {

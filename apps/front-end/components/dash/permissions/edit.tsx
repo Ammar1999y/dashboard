@@ -16,10 +16,11 @@ import { toPermissionForm } from '@/utils/validation/permissions';
 
 import { Form } from '@/components/form/form';
 
-import { samePermissions } from '../permission-matrix/matrix';
+import { samePermissions, wholeMatrix } from '../permission-matrix/matrix';
 import { RequireGrant, useResourceAccess } from '../shared/access';
 import { EditRecord } from '../shared/edit-record';
 import { FormHeader } from '../shared/form-header';
+import { UnsavedGuard } from '../shared/unsaved-guard';
 import { useEntityMutations } from '../shared/use-entity-mutations';
 import { cacheRoleChanged, cacheRoleOption } from './cache';
 import { permissionEntity } from './entity';
@@ -44,7 +45,10 @@ const PermissionEditForm = memo(({ record }: { record: PermissionDetail }) => {
     UpdatePermissionOutput
   >({
     resolver: zodResolver(adminUpdatePermissionBodySchema),
-    defaultValues: toPermissionForm(record),
+    defaultValues: {
+      ...toPermissionForm(record),
+      permissions: wholeMatrix(record.permissions),
+    },
     disabled: ownRole,
   });
   const { update } = useEntityMutations<PermissionClient>(permissionEntity);
@@ -80,6 +84,7 @@ const PermissionEditForm = memo(({ record }: { record: PermissionDetail }) => {
 
   return (
     <Form methods={methods} onSubmit={onSubmit}>
+      <UnsavedGuard />
       <FormHeader
         title={ownRole ? 'عرض الصلاحية' : 'تعديل الصلاحية'}
         cancelHref={permissionEntity.route}

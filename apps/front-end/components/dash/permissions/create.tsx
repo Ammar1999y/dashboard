@@ -15,13 +15,17 @@ import { DEFAULT_PERMISSION } from '@/utils/validation/permissions';
 
 import { Form } from '@/components/form/form';
 
+import { wholeMatrix } from '../permission-matrix/matrix';
 import { RequireGrant, useResourceAccess } from '../shared/access';
 import { FormHeader } from '../shared/form-header';
 import { createdRowActions } from '../shared/row-actions';
+import { UnsavedGuard } from '../shared/unsaved-guard';
 import { useEntityMutations } from '../shared/use-entity-mutations';
 import { cacheRoleOption } from './cache';
 import { permissionEntity, ROLE_OPTIONS_KEY } from './entity';
 import { PermissionFields } from './fields';
+
+const NEW_ROLE = { ...DEFAULT_PERMISSION, permissions: wholeMatrix([]) };
 
 export default function CreatePermission() {
   return (
@@ -39,7 +43,7 @@ function CreatePermissionForm() {
     CreatePermissionOutput
   >({
     resolver: zodResolver(createPermissionSchema),
-    defaultValues: DEFAULT_PERMISSION,
+    defaultValues: NEW_ROLE,
   });
   const { create } = useEntityMutations<PermissionClient>(permissionEntity);
   const { can } = useResourceAccess(permissionEntity.resource);
@@ -63,6 +67,7 @@ function CreatePermissionForm() {
 
   return (
     <Form methods={methods} onSubmit={onSubmit}>
+      <UnsavedGuard />
       <FormHeader
         title='إنشاء صلاحية جديدة'
         cancelHref={permissionEntity.route}

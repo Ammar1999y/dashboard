@@ -33,7 +33,8 @@ import {
   HARNESS_TABLE,
   harnessDatabaseAgeMs,
   isHarnessDatabase,
-  TEMPLATE_DATABASE,
+  isTemplateDatabase,
+  templateDatabaseName,
   workerDatabaseName,
 } from './names';
 
@@ -57,6 +58,9 @@ const CONNECTION_RESERVE = 25;
  * the next run's start.
  */
 const STALE_AFTER_MS = 2 * 60 * 60 * 1000;
+
+/** A template no run has cloned for this long belongs to a schema left behind. */
+const TEMPLATE_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Identifier quoting for the one place that needs it.
@@ -108,7 +112,7 @@ export function workerUrl(runToken: string, workerId: number): string {
 /**
  * A hash over everything `bun run db:migrate` reads, and the runner itself.
  *
- * The template is reused across runs, so something has to notice when the
+ * A template is reused across runs, so something has to notice when the
  * migrations on disk have moved past it. Hashing the inputs is that something:
  * the journal alone is not enough, because editing a `.sql` file in place leaves
  * the journal identical, and a runner change can alter what the same files
@@ -141,8 +145,16 @@ async function schemaFingerprint(): Promise<string> {
   return hasher.digest('hex');
 }
 
+/** The most scripts a case starts together, each opening a connection. */
+const CHILD_CONNECTIONS = 2;
+
+/** The application's pools, the one connection that clears the tables, and the scripts'. */
 const WORKER_CONNECTIONS =
-  MAX_POOL_CONNECTIONS + DATA_TABLE_POOL_CONNECTIONS + PROBE_POOL_CONNECTIONS;
+  MAX_POOL_CONNECTIONS +
+  DATA_TABLE_POOL_CONNECTIONS +
+  PROBE_POOL_CONNECTIONS +
+  1 +
+  CHILD_CONNECTIONS;
 
 /**
  * `--parallel` ceiling, computed from the server rather than from the CPU count.
@@ -152,6 +164,10 @@ const WORKER_CONNECTIONS =
  * surface as a connection error — it surfaces as Bun's 30-second
  * `connectionTimeout`, which reads as an unrelated hang in whichever test
  * happened to be running.
+ *
+ * The workers of the runs already going are taken off, those of another project
+ * made from this kit too, and one is always left: a third run then goes slowly
+ * rather than not at all.
  */
 export async function maxWorkers(client: SQL): Promise<number> {
   const [row] =
@@ -171,12 +187,35 @@ export async function maxWorkers(client: SQL): Promise<number> {
         `pool of ${WORKER_CONNECTIONS} plus ${CONNECTION_RESERVE} reserved connections`
     );
 
-  return budget;
+  const [beside] = await client`
+    select count(distinct datname)::int as workers from pg_stat_activity
+     where datname like ${`%_harness_%${HARNESS_SUFFIX}`}`;
+  const others = (beside as { workers: number } | undefined)?.workers ?? 0;
+  return Math.max(1, budget - others);
 }
 
 async function databaseExists(client: SQL, name: string): Promise<boolean> {
   const rows = await client`select 1 from pg_database where datname = ${name}`;
   return rows.length > 0;
+}
+
+/**
+ * Runs `work` while no other run builds, clones or reclaims `template`.
+ *
+ * ⚠️ A session lock, so `client` must be a single connection, and the server
+ * frees it if the run dies.
+ */
+async function whileHoldingTemplate<T>(
+  client: SQL,
+  template: string,
+  work: () => Promise<T>
+): Promise<T> {
+  await client`select pg_advisory_lock(hashtextextended(${template}, 0))`;
+  try {
+    return await work();
+  } finally {
+    await client`select pg_advisory_unlock(hashtextextended(${template}, 0))`;
+  }
 }
 
 /** The one `SQL` method the DDL steps use, so a test can stand in for it. */
@@ -284,8 +323,8 @@ async function migrateInto(url: string): Promise<void> {
 }
 
 /**
- * The migrated template, created if missing and re-created if the migrations
- * moved.
+ * The migrated template, created if missing and re-created if a run died while
+ * building it. ⚠️ Under `whileHoldingTemplate`, up to the last clone.
  *
  * Note the `close()` before returning: PostgreSQL refuses `CREATE DATABASE …
  * TEMPLATE t` while any connection to `t` is open, and the fingerprint read
@@ -293,38 +332,44 @@ async function migrateInto(url: string): Promise<void> {
  * because `Bun.SQL` connects lazily — the blocking connection was opened by a
  * read three lines earlier, not by anything that looks like a connect.
  */
-export async function ensureTemplate(client: SQL): Promise<void> {
+async function ensureTemplate(client: SQL, template: string): Promise<void> {
   const fingerprint = await schemaFingerprint();
+  if (template !== templateDatabaseName(fingerprint))
+    throw new Error('the migrations changed while this run was starting');
   const templateUrl = (() => {
     const url = new URL(adminUrl());
-    url.pathname = `/${TEMPLATE_DATABASE}`;
+    url.pathname = `/${template}`;
     return url.href;
   })();
 
-  if (await databaseExists(client, TEMPLATE_DATABASE)) {
+  if (await databaseExists(client, template)) {
     const owned = await isOwnedByHarness(templateUrl);
     const current = owned ? await readFingerprint(templateUrl) : null;
     if (owned && current === fingerprint) return;
 
-    // Not owned, or stale. Either way it cannot serve as this run's template:
-    // an unmarked database of that exact name is a mistake to fail loudly on
+    // Not owned, or half built. Either way it cannot serve as this run's
+    // template: an unmarked database of that exact name is a mistake to fail loudly on
     // rather than to drop, because the name is reserved for the harness.
     if (!owned)
       throw new Error(
-        `${TEMPLATE_DATABASE} exists but carries no ${HARNESS_TABLE} table, so ` +
+        `${template} exists but carries no ${HARNESS_TABLE} table, so ` +
           'it was not created by this harness. Inspect it and drop it by hand.'
       );
 
-    await dropDatabase(client, TEMPLATE_DATABASE);
+    await dropDatabase(client, template);
   }
 
-  await client.unsafe(`create database ${quoteIdentifier(TEMPLATE_DATABASE)}`);
+  await client.unsafe(`create database ${quoteIdentifier(template)}`);
+  // Marked and leased before it is migrated, so a run killed in between leaves
+  // a database the next one may replace or reclaim.
+  await writeFingerprint(templateUrl, 'building');
+  await renewLeases(client, [template], Date.now());
   await migrateInto(templateUrl);
   await writeFingerprint(templateUrl, fingerprint);
 }
 
 /**
- * One database per worker, cloned from the template.
+ * One database per worker, cloned from `template`.
  *
  * Concurrent clones of one template are fine — the restriction is on connections
  * to the template, not on readers of it — and doing them in parallel is what
@@ -337,6 +382,7 @@ export async function ensureTemplate(client: SQL): Promise<void> {
  */
 export async function createWorkerDatabases(
   client: DdlClient,
+  template: string,
   runToken: string,
   workers: number
 ): Promise<string[]> {
@@ -347,7 +393,7 @@ export async function createWorkerDatabases(
   const results = await Promise.allSettled(
     names.map((name) =>
       client.unsafe(
-        `create database ${quoteIdentifier(name)} template ${quoteIdentifier(TEMPLATE_DATABASE)}`
+        `create database ${quoteIdentifier(name)} template ${quoteIdentifier(template)}`
       )
     )
   );
@@ -367,6 +413,29 @@ export async function createWorkerDatabases(
         ? `; ${leaked.join(', ')} would not drop, \`bun run test:db:reset\` clears them`
         : '')
   );
+}
+
+/**
+ * This run's databases, from its schema's template, both leased. The template's
+ * lock is held until the last clone, so no other run drops it in between.
+ */
+export async function provisionDatabases(
+  client: SQL,
+  runToken: string,
+  workers: number
+): Promise<string[]> {
+  const template = templateDatabaseName(await schemaFingerprint());
+  return whileHoldingTemplate(client, template, async () => {
+    await ensureTemplate(client, template);
+    const names = await createWorkerDatabases(
+      client,
+      template,
+      runToken,
+      workers
+    );
+    await renewLeases(client, [template, ...names], Date.now());
+    return names;
+  });
 }
 
 /** Best-effort teardown: a name that will not drop must not fail the run. */
@@ -393,7 +462,8 @@ const LEASE_PREFIX = 'harness-lease:';
 export const LEASE_RENEW_MS = STALE_AFTER_MS / 12;
 
 /**
- * The database comment a run renews while it holds its databases.
+ * The database comment a run renews while it holds its databases, and leaves on
+ * the template it cloned.
  *
  * A comment, not a row: the admin connection sets it without opening a
  * connection to each worker database, and the reclaimer reads it from
@@ -417,7 +487,7 @@ export function harnessDatabaseIdleMs(
   nowMs: number
 ): number | null {
   const age = harnessDatabaseAgeMs(name, nowMs);
-  if (age === null) return null;
+  if (age === null && !isTemplateDatabase(name)) return null;
   const renewedAt = comment?.startsWith(LEASE_PREFIX)
     ? Number(comment.slice(LEASE_PREFIX.length))
     : NaN;
@@ -425,6 +495,10 @@ export function harnessDatabaseIdleMs(
   const idle = nowMs - renewedAt;
   return idle >= 0 ? idle : null;
 }
+
+/** How long a database of this name may stay idle before a run reclaims it. */
+const staleAfterMs = (name: string) =>
+  isTemplateDatabase(name) ? TEMPLATE_STALE_AFTER_MS : STALE_AFTER_MS;
 
 /** Marks `names` as held by a live run as of `nowMs`. */
 export async function renewLeases(
@@ -443,30 +517,45 @@ export async function renewLeases(
 }
 
 /**
- * Drops harness databases a crashed run left behind.
+ * Drops harness databases a crashed run left behind, and the templates of
+ * schemas nobody runs any more.
  *
  * Reclaim is by NAME and lease, not by connecting to each candidate or asking
  * `pg_stat_activity`: a live run holds no connection between two configuration
- * rows, and an orphaned worker keeps one open after its run is gone. The
- * template is exempt — reusing it is the point of it.
+ * rows, and an orphaned worker keeps one open after its run is gone. ⚠️ A
+ * template is dropped only under its own lock, read again there: a run may
+ * have come back to its schema since the listing.
  */
 export async function reclaimStale(
   client: SQL,
   nowMs: number
 ): Promise<string[]> {
-  const rows =
-    await client`select datname, shobj_description(oid, 'pg_database') as lease from pg_database where datname like ${`${HARNESS_PREFIX}%${HARNESS_SUFFIX}`}`;
+  const leases = async (pattern: string) =>
+    (await client`select datname, shobj_description(oid, 'pg_database') as lease from pg_database where datname like ${pattern}`) as {
+      datname: string;
+      lease: string | null;
+    }[];
+  const isStale = (name: string, lease: string | null) => {
+    const idle = harnessDatabaseIdleMs(name, lease, nowMs);
+    return idle !== null && idle >= staleAfterMs(name);
+  };
+  const rows = await leases(`${HARNESS_PREFIX}%${HARNESS_SUFFIX}`);
   const reclaimed: string[] = [];
 
-  for (const row of rows as { datname: string; lease: string | null }[]) {
-    const name = row.datname;
-    if (name === TEMPLATE_DATABASE || !isHarnessDatabase(name)) continue;
-
-    const idle = harnessDatabaseIdleMs(name, row.lease, nowMs);
-    if (idle === null || idle < STALE_AFTER_MS) continue;
+  for (const { datname: name, lease } of rows) {
+    if (!isHarnessDatabase(name) || !isStale(name, lease)) continue;
 
     try {
-      await dropDatabase(client, name);
+      if (isTemplateDatabase(name)) {
+        const isDropped = await whileHoldingTemplate(client, name, async () => {
+          const again = await leases(name);
+          const now = again.find(({ datname }) => datname === name);
+          if (!now || !isStale(name, now.lease)) return false;
+          await dropDatabase(client, name);
+          return true;
+        });
+        if (!isDropped) continue;
+      } else await dropDatabase(client, name);
       reclaimed.push(name);
     } catch {
       // A live run may hold it despite the age; leaving it is the safe answer.
@@ -476,7 +565,7 @@ export async function reclaimStale(
   return reclaimed;
 }
 
-/** `bun run test:db:reset`: drop every harness database, template included. */
+/** `bun run test:db:reset`: drop every harness database, templates included. */
 export async function dropEverything(client: SQL): Promise<string[]> {
   const rows =
     await client`select datname from pg_database where datname like ${`${HARNESS_PREFIX}%${HARNESS_SUFFIX}`}`;

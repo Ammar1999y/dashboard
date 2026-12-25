@@ -22,6 +22,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import type { BunPlugin } from 'bun';
 
+import { readSqlMigrations } from '@/db/migration-ledger';
 import { compileRoutes } from '@/server/elysia/compile';
 
 import { buildEnv } from './build-env';
@@ -200,6 +201,10 @@ const PATCHES = [
   'jsdom sync XHR worker',
 ];
 
+const sqlMigrations = await readSqlMigrations(
+  path.join(BACK_END, 'db/migrations')
+);
+
 const shared = {
   // `svg-jobs.ts` starts the worker as `svg-worker.ts` beside its own URL,
   // which in the executable is the server entry's: both must land at the root.
@@ -215,7 +220,11 @@ const shared = {
     : [compileCompat],
   // Keep the runtime read even in a production build:
   // server.ts rejects an invalid or missing value before loading the app.
-  define: { 'process.env.NODE_ENV': 'process.env.NODE_ENV' },
+  define: {
+    'process.env.NODE_ENV': 'process.env.NODE_ENV',
+    // Read by `db/schema-version.ts`.
+    SQL_MIGRATION_FILES: JSON.stringify(sqlMigrations.map(({ file }) => file)),
+  },
 } satisfies Partial<Bun.BuildConfig>;
 
 function report(result: Bun.BuildOutput, phase: string): void {

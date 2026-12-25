@@ -38,7 +38,7 @@ export const NameForm = memo(({ user }: { user: UserDetail }) => {
     async ({ name }: RenameOutput) => {
       const result = await renameSelf(queryClient, userEntity, id, name);
       toast.success(result.message);
-      reset({ name });
+      reset({ name }, { keepFieldsRef: true });
       if (returnTo) void push(returnTo);
     },
     [id, queryClient, reset, returnTo, push]

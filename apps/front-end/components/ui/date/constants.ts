@@ -1,9 +1,9 @@
 export const PRESETS = [
   { name: 'today', label: 'اليوم' },
-  { name: 'yesterday', label: 'امس' },
-  { name: 'last7', label: 'أخر 7 أيام' },
+  { name: 'yesterday', label: 'أمس' },
+  { name: 'last7', label: 'آخر 7 أيام' },
   { name: 'thisWeek', label: 'هذا الأسبوع' },
-  { name: 'lastWeek', label: 'الاسبوع الماضي' },
+  { name: 'lastWeek', label: 'الأسبوع الماضي' },
   { name: 'thisMonth', label: 'هذا الشهر' },
   { name: 'lastMonth', label: 'الشهر الماضي' },
 ] as const;

@@ -52,9 +52,11 @@ import { consumeReauthGrant } from './reauth/grant';
 import { verifyReauthPassword } from './reauth/password';
 import { hasAdminReauth } from './reauth/window';
 import { assertLiveSession } from './session/live';
+import { rememberRefusedSession } from './session/refused';
 import { submittedRememberMe } from './session/remember-me';
 import { resolveRequestSession } from './session/request';
 import { revokeSessionsWhere } from './session/rotation';
+import { enforceSignInLimits } from './sign-in-limits';
 import {
   PLUGIN_VERIFIER_METHOD,
   requireTwoFactorChallenge,
@@ -205,6 +207,8 @@ async function signInContext(ctx: HookContext): Promise<{ context: unknown }> {
 
   if (!success) throw authError(HTTP_STATUS.UNPROCESSABLE, MSG_INVALID_INPUT);
 
+  if (ctx.request) await enforceSignInLimits(ctx.request.headers, data.email);
+
   const auditMeta = authAuditMeta(ctx);
 
   let acceptedHashes: AcceptedPasswordHashes;
@@ -334,8 +338,10 @@ async function requireLiveSession(
     if (
       error instanceof CustomError &&
       error.status === HTTP_STATUS.UNAUTHORIZED
-    )
+    ) {
+      await rememberRefusedSession(ctx);
       throw sessionRefused(ctx);
+    }
     throw error;
   }
 }

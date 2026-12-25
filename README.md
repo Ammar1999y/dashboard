@@ -47,6 +47,24 @@ the root runs that hook's choice for what the branch is about to push, without
 pushing. After pulling a change to `scripts/install-git-hooks.mjs`, run
 `bun run prepare`: the installed hooks carry its patches.
 
+### Development on one origin
+
+The API refuses a browser's write from any origin but its `PUBLIC_URL`, and
+another port is another origin. So `next dev` listens on 3000 and passes
+`/api` on to the API on 3001, as the proxy in front of both does in production.
+
+| File                  | Line                                        | What it is                                   |
+| --------------------- | ------------------------------------------- | -------------------------------------------- |
+| `apps/back-end/.env`  | `PUBLIC_URL=http://localhost:3000`          | The origin the browser sees                  |
+| `apps/back-end/.env`  | `PORT=3001`                                 | Where the API listens (3000 when unset)      |
+| `apps/front-end/.env` | `NEXT_PUBLIC_URL=http://localhost:3000`     | The same origin                              |
+| `apps/front-end/.env` | `NEXT_PUBLIC_API_URL=http://localhost:3000` | The same again: calls go through the rewrite |
+
+Then, from the root, `bun run dev:api` and, in a second terminal,
+`bun run dev:web`. If the API listens elsewhere, set `DEV_API_URL` for
+`dev:web` (default `http://localhost:3001`). The rewrite is in
+`apps/front-end/next.config.js`; `dev:mock` and production builds have none.
+
 Type checking uses [Bun's built-in checker](https://bun.com/docs/runtime/check).
 Run `bun check -p apps/back-end` from the root to check one workspace.
 TypeScript stays installed for Next.js, ESLint and editor support.

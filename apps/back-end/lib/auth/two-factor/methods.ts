@@ -405,7 +405,7 @@ export async function recordEnabledMethod(
   await recordMethodIntent(tx, params);
   await tx
     .update(users)
-    .set({ twoFactorEnabled: true })
+    .set({ twoFactorEnabled: true, updatedAt: users.updatedAt })
     .where(eq(users.id, params.userId));
 }
 
@@ -423,7 +423,7 @@ export async function clearTwoFactorEnrolment(
   await revokePendingTwoFactorCodes(tx, userId);
   await tx
     .update(users)
-    .set({ twoFactorEnabled: false })
+    .set({ twoFactorEnabled: false, updatedAt: users.updatedAt })
     .where(eq(users.id, userId));
 }
 

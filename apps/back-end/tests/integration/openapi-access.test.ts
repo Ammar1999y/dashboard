@@ -52,6 +52,20 @@ describe('access', () => {
     expect(Object.keys(document.paths ?? {}).length).toBeGreaterThan(0);
   });
 
+  test('one reader has a budget of their own', async () => {
+    const reader = await signedInUser();
+    const statuses = new Set<number>();
+    for (let read = 0; read < 30; read += 1) {
+      const response = await app.handle(authedRequest(reader, URL_PATH));
+      statuses.add(response.status);
+    }
+    expect([...statuses]).toEqual([HTTP_STATUS.OK]);
+    const refused = await app.handle(authedRequest(reader, URL_PATH));
+    expect(refused.status).toBe(HTTP_STATUS.TOO_MANY_REQUESTS);
+    const other = await app.handle(authedRequest(admin(), URL_PATH));
+    expect(other.status).toBe(HTTP_STATUS.OK);
+  });
+
   test('a signed-in caller with no view grant anywhere is refused', async () => {
     // The distinction the gate has to make: authenticated is not the same as
     // holding dashboard access. A role with every grant switched off must not

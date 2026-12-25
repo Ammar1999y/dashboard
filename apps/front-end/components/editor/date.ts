@@ -9,7 +9,7 @@ import { safeDate } from '@app/shared/time';
 
 import { formatDate, formatLongDate, formatRelativeTime } from '@/utils/format';
 
-export const EMPTY_DATE_LABEL = 'اختر تاريخ';
+export const EMPTY_DATE_LABEL = 'اختر تاريخاً';
 
 const RELATIVE_DAYS: [offset: number, label: string][] = [
   [0, 'اليوم'],

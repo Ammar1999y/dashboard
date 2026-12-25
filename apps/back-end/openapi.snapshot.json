@@ -15238,6 +15238,184 @@
         "tags": ["Users"]
       }
     },
+    "/api/health/operations": {
+      "get": {
+        "description": "Served only by a deployment that switched it on; any other answers 404.",
+        "operationId": "get_api_health_operations",
+        "parameters": [
+          {
+            "description": "The shared maintenance secret. Required on every request to this route; without it the answer is 401.",
+            "in": "header",
+            "name": "x-maintenance-token",
+            "required": true,
+            "schema": { "minLength": 1, "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "figures": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "answered": { "type": "number" },
+                        "diskFreePercent": { "type": ["number", "null"] },
+                        "failed": { "type": "number" },
+                        "slow": { "type": "number" }
+                      },
+                      "required": [
+                        "diskFreePercent",
+                        "answered",
+                        "failed",
+                        "slow"
+                      ],
+                      "type": "object"
+                    },
+                    "problems": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "check": {
+                            "enum": [
+                              "postgres",
+                              "migrations",
+                              "job",
+                              "disk",
+                              "errors",
+                              "slow"
+                            ],
+                            "type": "string"
+                          },
+                          "lastOkAt": {
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                            "type": ["string", "null"]
+                          },
+                          "name": { "type": "string" },
+                          "state": {
+                            "enum": ["failed", "degraded", "overdue", "never"],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["check", "state"],
+                        "type": "object"
+                      },
+                      "maxItems": 0,
+                      "minItems": 0,
+                      "type": "array"
+                    },
+                    "status": { "const": "ok", "type": "string" }
+                  },
+                  "required": ["status", "problems", "figures"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Nothing asks for an operator."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "status": { "const": "unauthorized", "type": "string" }
+                  },
+                  "required": ["status"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The request carried no valid maintenance token."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            },
+            "description": "The request declares a body larger than any method on this path admits, refused before it is read."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            },
+            "description": "An unexpected server or dependency failure occurred. With code `invalid_response` the operation completed but its answer could not be built or failed its own contract: a write has committed, so do not send it again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "figures": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "answered": { "type": "number" },
+                        "diskFreePercent": { "type": ["number", "null"] },
+                        "failed": { "type": "number" },
+                        "slow": { "type": "number" }
+                      },
+                      "required": [
+                        "diskFreePercent",
+                        "answered",
+                        "failed",
+                        "slow"
+                      ],
+                      "type": "object"
+                    },
+                    "problems": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "check": {
+                            "enum": [
+                              "postgres",
+                              "migrations",
+                              "job",
+                              "disk",
+                              "errors",
+                              "slow"
+                            ],
+                            "type": "string"
+                          },
+                          "lastOkAt": {
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                            "type": ["string", "null"]
+                          },
+                          "name": { "type": "string" },
+                          "state": {
+                            "enum": ["failed", "degraded", "overdue", "never"],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["check", "state"],
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "status": { "const": "problems", "type": "string" }
+                  },
+                  "required": ["status", "problems", "figures"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Something does: `problems` names it."
+          }
+        },
+        "security": [],
+        "summary": "Report what asks for an operator",
+        "tags": ["Operations"]
+      }
+    },
     "/api/health/storage": {
       "get": {
         "operationId": "get_api_health_storage",
@@ -15269,6 +15447,7 @@
                       "properties": {
                         "busyTimeout": { "type": "boolean" },
                         "journalModeWal": { "type": "boolean" },
+                        "migrations": { "type": "boolean" },
                         "postgres": { "type": "boolean" },
                         "quickCheck": { "type": "boolean" },
                         "schemaVersion": { "type": "boolean" },
@@ -15339,6 +15518,7 @@
                           "properties": {
                             "busyTimeout": { "type": "boolean" },
                             "journalModeWal": { "type": "boolean" },
+                            "migrations": { "type": "boolean" },
                             "postgres": { "type": "boolean" },
                             "quickCheck": { "type": "boolean" },
                             "schemaVersion": { "type": "boolean" },
